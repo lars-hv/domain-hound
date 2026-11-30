@@ -3,7 +3,7 @@ import { canRecommend, choosePick, normalizeName } from './clis/domain-check/nam
 import { compareScores, scoreEligible, scoreHandles, scoreName } from './clis/domain-check/name-score.mjs';
 import { relevantClasses } from './clis/domain-check/triage-sources.mjs';
 import { handleLabel } from './clis/domain-check/handles.mjs';
-import { googlePlayLinkLabel, playSearchLink } from './clis/domain-check/google-play.mjs';
+import { googlePlayLabel, googlePlayLinkLabel, playSearchLink } from './clis/domain-check/google-play.mjs';
 
 const money = value => Number.isFinite(value) ? '$' + value.toFixed(2) : 'price at shop';
 const platforms = ['LinkedIn', 'X', 'Instagram', 'TikTok', 'YouTube', 'Threads', 'Facebook', 'Reddit', 'Twitch', 'GitHub'];
@@ -64,9 +64,15 @@ export function appNameLines(check, pending, withLinks = true) {
     return row?.status === 'pending' || (!row && pending) ? 'Still checking' : 'Couldn’t check';
   };
   const match = withLinks && app?.matches?.[0];
+  const playMatch = play?.status === 'taken' ? play.match : null;
+  const playOutcome = play?.label ?? ({
+    taken: 'Taken on Google Play', 'not-found': 'No app with this name on Google Play',
+  }[play?.status] ?? (play?.status === 'pending' || (!play && pending) ? 'Still checking' : googlePlayLabel));
+  const playEvidence = playMatch ? ' · ' + (withLinks ? link(playMatch.title, playMatch.link) : md(playMatch.title))
+      + ' · ' + md(playMatch.developer)
+    : withLinks ? ' · ' + link(googlePlayLinkLabel, play?.link ?? playSearchLink(check.query.name)) : '';
   return ['App Store (iOS) · ' + outcome(app) + (match ? ' · ' + link(match.name, match.url) : ''),
-    'Google Play (Android) · ' + outcome(play) + (withLinks ? ' · '
-      + link(googlePlayLinkLabel, play?.link ?? playSearchLink(check.query.name)) : '')];
+    'Google Play (Android) · ' + playOutcome + playEvidence];
 }
 
 export function hostedIntroLines(check, pending, markLimit = 10, withAppLinks = true) {

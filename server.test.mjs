@@ -850,7 +850,7 @@ test('renders the triage shortlist as one priced, linked row per candidate', () 
   for (const row of rows) {
     assert.match(row, /Google: not checked · .*google\.com\/search\?q=/);
     assert.match(row, /App Store \(iOS\): not checked · .*apps\.apple\.com\/us\/iphone\/search\?term=/);
-    assert.match(row, /Google Play has no public search · .*play\.google\.com\/store\/search\?q=/);
+    assert.match(row, /Couldn't check Google Play · .*play\.google\.com\/store\/search\?q=/);
   }
   assert.match(rows[2], /\.ai \$160\.02\/\$160\.02 2y/);
   assert.match(lines.at(-1), /^Choose a favorite/);
@@ -999,7 +999,7 @@ test('preserves each price in dense five-name triage and the three source lines 
       const countLines = display.split('[' + label + '](').length + display.split(label + ':').length - 2;
       assert.equal(countLines, checksCount, label);
     }
-    assert.equal(display.split('Google Play has no public search').length - 1, checksCount);
+    assert.equal(display.split("Couldn't check Google Play").length - 1, checksCount);
   }
 });
 
@@ -1702,7 +1702,7 @@ test('the MCP checks YouTube locally only when the hosted YouTube state is unkno
   const checked = resultOf([await mcp.ask(call(2, { query: 'localbrand' }, 'broker_find'))], 2).structuredContent;
   assert.match(checked.display, /YouTube · \[Taken\]\(https:\/\/www\.youtube\.com\/@localbrand\)/);
   assert.match(checked.display, /LinkedIn · Couldn't check · \[Search LinkedIn\]/);
-  assert.match(checked.display, /Google Play \(Android\) · Couldn’t check · \[Search Google Play\]/);
+  assert.match(checked.display, /Google Play \(Android\) · Couldn't check Google Play · \[Search Google Play\]/);
   assert.equal(checked.checks[0].nameChecks.handles[0].source, 'local');
   assert.doesNotMatch(JSON.stringify(checked), /fixture-placeholder/);
   const known = resultOf([await mcp.ask(call(3, { query: 'knownbrand' }, 'broker_find'))], 3).structuredContent;
@@ -1738,7 +1738,7 @@ test('triage_names sends the steering to hosted generation and refreshes the sam
   assert.match(updated.display, /Which word would you keep/);
 });
 
-test('check_domains fills unknown public name checks locally and keeps confirmed hosted answers', async t => {
+test('check_domains fills unknown handles locally and preserves the hosted Play verdict', async t => {
   const calls = [];
   const name = 'paperheron';
   const fixtures = JSON.parse(await readFile(new URL('./clis/domain-check/fixtures/public-name-checks.json', import.meta.url), 'utf8'));
@@ -1759,18 +1759,17 @@ test('check_domains fills unknown public name checks locally and keeps confirmed
     if (url.hostname === 'web.archive.org') return new Response(url.searchParams.get('url').startsWith('reddit.com/')
       ? '20180308025019 200\n' : '', { headers: { 'content-type': 'text/plain' } });
     const kind = { 'www.tiktok.com': 'tiktok', 'graph.facebook.com': url.pathname.endsWith('/picture') ? 'facebook' : 'instagram',
-      'www.youtube.com': 'youtube', 'www.threads.net': 'threads', 'www.twitch.tv': 'twitch', 'play.google.com': 'googlePlay' }[url.hostname];
+      'www.youtube.com': 'youtube', 'www.threads.net': 'threads', 'www.twitch.tv': 'twitch' }[url.hostname];
     const fixture = fixtures[kind][kind === 'threads' ? 'login' : kind === 'twitch' ? 'not-found' : 'taken'];
-    const body = kind === 'googlePlay' ? fixture.body.replace('Paper Heron -', 'PaperHeron -')
-      : kind === 'twitch' ? fixture.body.replace('absentbrand', name) : fixture.body;
+    const body = kind === 'twitch' ? fixture.body.replace('absentbrand', name) : fixture.body;
     return new Response(typeof body === 'string' ? body : JSON.stringify(body),
       { status: fixture.status, headers: { 'content-type': fixture.type } });
   } });
   const mcp = await local(t, { hosted: host });
   const answer = resultOf([await mcp.ask(call(2, { query: name }, 'broker_find'))], 2).structuredContent;
   const checks = answer.checks[0].nameChecks;
-  assert.equal(checks.googlePlay.status, 'taken');
-  assert.equal(checks.googlePlay.source, 'local');
+  assert.equal(checks.googlePlay.status, 'unknown');
+  assert.equal(checks.googlePlay.source, undefined);
   assert.deepEqual(Object.fromEntries(checks.handles.map(row => [row.platform, [row.state, row.source]])), {
     X: ['not-found', undefined], YouTube: ['taken', 'local'], Instagram: ['taken', 'local'], TikTok: ['taken', 'local'],
     Threads: ['unknown', undefined], Facebook: ['taken', 'local'], LinkedIn: ['not-seen', 'local'],
@@ -1780,8 +1779,8 @@ test('check_domains fills unknown public name checks locally and keeps confirmed
   assert.match(answer.display, /LinkedIn · No page found in public archives · \[Search LinkedIn\]/);
   assert.match(answer.display, /site:linkedin\.com\/company\/paperheron/);
   assert.match(answer.display, /Reddit · \[Found · seen 2018\]/);
-  assert.match(answer.display, /Google Play \(Android\) · Taken · \[Search Google Play\]/);
-  assert.deepEqual(calls.sort(), ['graph.facebook.com', 'graph.facebook.com', 'play.google.com', 'web.archive.org', 'web.archive.org',
+  assert.match(answer.display, /Google Play \(Android\) · Couldn't check Google Play · \[Search Google Play\]/);
+  assert.deepEqual(calls.sort(), ['graph.facebook.com', 'graph.facebook.com', 'web.archive.org', 'web.archive.org',
     'www.threads.net', 'www.tiktok.com', 'www.twitch.tv', 'www.youtube.com']);
 });
 
@@ -1796,7 +1795,9 @@ test('the package first call and saved page show both app stores before an exact
   const trademark = { status: 'exact_match_found', marks: [{ mark: 'EXAMPLEHERON', owner: 'Example Studio',
     url: 'https://tsdr.uspto.gov/#caseNumber=12345678' }] };
   const appStore = { status: 'no_match_found', matches: [] };
-  const googlePlay = { status: 'taken', link: 'https://play.google.com/store/search?q=exampleheron' };
+  const playLink = 'https://play.google.com/store/apps/details?id=test.example.heron';
+  const googlePlay = { status: 'taken', link: playLink, match: { title: 'Example Heron: Notes',
+    developer: 'Example Developer', packageId: 'test.example.heron', link: playLink } };
   const host = hostedClient(version, { env: { DOMAIN_HOUND_API_URL: 'https://api.example.test', DOMAIN_HOUND_EMBED_CHECKS: 'off' },
     fetchFn: async url => {
       if (url.pathname === '/v1/check/details') return held;
@@ -1827,7 +1828,7 @@ test('the package first call and saved page show both app stores before an exact
     trademarks: { us: { status: 'unknown', marks: [] } }, handles: [] }));
   await mcp.waitForPage(data => data?.hosted && !data.pending);
   const final = await readFile(new URL(resultPage), 'utf8');
-  assert.match(final.split('<body>')[1], /No matching app found.*Google Play \(Android\).*Taken.*12345678/s);
+  assert.match(final.split('<body>')[1], /No matching app found.*Google Play \(Android\).*Taken on Google Play.*Example Heron: Notes.*Example Developer.*12345678/s);
 });
 
 test('check_domains returns a client-recovered pick before name checks and rewrites the same receipt', async t => {
