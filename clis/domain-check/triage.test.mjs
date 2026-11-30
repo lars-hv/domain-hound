@@ -135,12 +135,16 @@ test('finds exact App Store names and Wikidata labels without accepting similar 
 
 test('applet presence returns all three checks and direct searches with no Google credentials', async t => {
   const result = await namePresence('cloudotter', {
-    directory: await directoryFor(t), env: {}, launch: playBrowser([]), comSite: async () => ({ state: 'no-site' }),
+    directory: await directoryFor(t), env: {}, comSite: async () => ({ state: 'no-site' }),
     fetcher: async value => {
       const { hostname } = new URL(value);
       if (hostname === 'www.google.com') return Response.json(['cloudotter', ['cloudotter app']]);
       if (hostname === 'trends.google.com') return Response.json({ default: { topics: [] } });
       if (hostname === 'www.wikidata.org') return Response.json({ search: [] });
+      if (hostname === 'domainhound-mcp.domainhound.workers.dev') {
+        const match = { title: 'Cloud Otter: Field Notes', developer: 'Example Studio', packageId: 'test.example.otter' };
+        return Response.json({ result: { structuredContent: { googlePlay: { status: 'taken', match } } } });
+      }
       assert.equal(hostname, 'itunes.apple.com');
       return Response.json(fixture.apps);
     },
@@ -148,8 +152,8 @@ test('applet presence returns all three checks and direct searches with no Googl
   assert.deepEqual(result.checks.map(({ label }) => label), ['Google', 'App Store (iOS)', 'Google Play (Android)']);
   assert.equal(result.checks[0].text, 'crowded');
   assert.match(result.checks[1].text, /Cloud Otter/);
-  assert.equal(result.checks[2].text, 'Google Play has no public search');
-  assert.equal(result.checks[2].linkLabel, 'Search Google Play');
+  assert.equal(result.checks[2].text, 'Taken on Google Play · Cloud Otter: Field Notes · Example Studio');
+  assert.equal(result.checks[2].link, 'https://play.google.com/store/apps/details?id=test.example.otter');
   for (const row of result.checks) assert.match(row.link, /^https:/);
 });
 
@@ -399,7 +403,7 @@ test('triages live rivals, live trademarks and clear names with a low-price regi
   assert.deepEqual(unchecked.names[0].checks, [
     'Google: open · https://www.google.com/search?q=%22Moss+Finch%22',
     'App Store (iOS): no exact-name app · https://apps.apple.com/us/iphone/search?term=Moss+Finch',
-    'Google Play has no public search · Search Google Play · https://play.google.com/store/search?q=Moss+Finch&c=apps&hl=en&gl=US',
+    "Couldn't check Google Play · Search Google Play · https://play.google.com/store/search?q=Moss+Finch&c=apps&hl=en&gl=US",
   ]);
   assert.equal(unchecked.sources.Google, 100);
   assert.equal(unchecked.names[0].google.search, true);

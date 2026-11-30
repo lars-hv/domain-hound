@@ -157,7 +157,8 @@ export function publicSources({ fetcher = globalThis.fetch, env = process.env } 
       return {
         appStore: { status: !apps ? 'unknown' : apps.length ? 'taken' : 'no_match_found',
           checkedAt: apps ? checkedAt : null, matches: apps ?? [] },
-        googlePlay: { status: playRow?.state ?? 'unknown', link: playSearchLink(name), checkedAt: playRow?.checkedAt ?? null },
+        googlePlay: { status: playRow?.state ?? 'unknown', link: playRow?.link ?? playSearchLink(name),
+          checkedAt: playRow?.checkedAt ?? null, ...(playRow?.match && { match: playRow.match }) },
         // This local endpoint includes fuzzy hits and can truncate the result set. Positive exact matches are usable.
         trademarks: { us: { status: exact.length ? 'exact_match_found' : 'unknown', marks: exact, checkedAt: exact.length ? checkedAt : null } },
       };

@@ -9,7 +9,7 @@ import { screenMeaning } from './meaning.mjs';
 import { loadEdgarCompanies, matchEdgarCompanies, searchNorwegianCompanies } from './company-search.mjs';
 import { mapLimit } from './cache.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkSocialHandles } from './handles.mjs';
+import { checkGooglePlayNames, checkSocialHandles } from './handles.mjs';
 import { checkDomainSite } from './com-site.mjs';
 import { playSearchLink } from './google-play.mjs';
 import { googleSearchLink, lowerVerdict, nameCheckLines, searchGoogle } from './google-search.mjs';
@@ -228,8 +228,9 @@ export async function namePresence(input, options = {}) {
     if (site?.state === 'live') traction.evidence(domain);
     return [ending, site];
   });
-  const [ios, google, entities, website] = await Promise.all([
+  const [ios, play, google, entities, website] = await Promise.all([
     searchApps(name, input, sources),
+    checkGooglePlayNames([input], sources).then(rows => rows.get(input)),
     searchGoogle(name, input, { ...sources, entities: entityCheck }),
     entityCheck, siteChecks,
   ]);
@@ -244,6 +245,7 @@ export async function namePresence(input, options = {}) {
   return { name, ...(summary && { traction: summary }), ...(notes.length && { notes }), checks: nameCheckLines({
     name,
     google: google.google,
+    googlePlay: play,
     competition: {
       AppStore: ios?.map(({ name, seller, ratings }) => ({ name, developer: seller, ratings })),
     },

@@ -230,11 +230,19 @@ function googleText(google) {
 export function nameCheckLines(row) {
   const input = typeof row?.name === 'string' ? row.name : '';
   const competition = row?.competition ?? {};
+  const play = row?.googlePlay;
+  const match = play?.state === 'taken' && play.match;
+  const playCheck = match ? {
+    text: 'Taken on Google Play · ' + match.title + ' · ' + match.developer, link: match.link,
+  } : {
+    text: play?.state === 'not-found' ? 'No app with this name on Google Play'
+      : competition.GooglePlay == null ? googlePlayLabel : appText(competition.GooglePlay),
+    link: play?.link ?? playSearchLink(input), ...(competition.GooglePlay == null && { linkLabel: googlePlayLinkLabel }),
+  };
   return [
     { label: 'Google', text: googleText(row?.google), link: googleSearchLink(input) },
     { label: 'App Store (iOS)', text: appText(competition.AppStore), link: appStoreSearchLink(input) },
-    { label: 'Google Play (Android)', text: competition.GooglePlay == null ? googlePlayLabel : appText(competition.GooglePlay),
-      link: playSearchLink(input), ...(competition.GooglePlay == null && { linkLabel: googlePlayLinkLabel }) },
+    { label: 'Google Play (Android)', ...playCheck },
   ];
 }
 

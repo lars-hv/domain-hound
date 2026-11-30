@@ -1,10 +1,12 @@
-import { createHash, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { anySignal, cacheDir, readCache, writeCache } from './cache.mjs';
 import { classifyYouTubeHandle, validYouTubeHandle, youtubeHandleUrl } from './youtube-handle.mjs';
-import { archiveKinds, archiveLabel, checkPublicArchives, classifyPublicCheck, fetchPublicCheck, findCommonCrawlIndex, playCacheName,
+import { archiveKinds, archiveLabel, checkPublicArchives, classifyPublicCheck, fetchPublicCheck, findCommonCrawlIndex,
   publicBodyComplete, publicCacheKind, publicCheckTiming, publicHeaders, publicHtmlLimit, publicPageKinds, publicUrls,
-  readsArchiveBody, readsPublicBody, threadsFromInstagram, validPlayName } from './public-name-checks.mjs';
+  readsArchiveBody, readsPublicBody, threadsFromInstagram } from './public-name-checks.mjs';
+
+export { checkGooglePlayNames } from './google-play-hosted.mjs';
 
 export const handleStates = {
   taken: 'Taken',
@@ -36,7 +38,7 @@ async function readStrictJson(response) {
 
 export const publicProfiles = Object.freeze({ YouTube: 'youtube', X: 'x', Instagram: 'instagram', TikTok: 'tiktok', Threads: 'threads',
   Facebook: 'facebook', LinkedIn: 'linkedin', Reddit: 'reddit', Twitch: 'twitch' });
-const publicKinds = { ...publicProfiles, 'Google Play': 'googlePlay' };
+const publicKinds = publicProfiles;
 export const embedChecksEnabled = (env = process.env) => env.DOMAIN_HOUND_EMBED_CHECKS !== 'off';
 const disabledReason = { Instagram: 'embed only', TikTok: 'embed only', X: 'lookup requires approved API access' };
 const disabled = (platform, env) => !embedChecksEnabled(env) && platform !== 'YouTube' && Object.hasOwn(publicKinds, platform);
@@ -68,7 +70,7 @@ async function readPublicBody(response, maxBytes, read, complete) {
 // Anything the parser does not recognise is unknown.
 const apis = {
   ...Object.fromEntries(Object.entries(publicKinds).map(([platform, kind]) => [platform, {
-    valid: kind === 'googlePlay' ? validPlayName : kind === 'youtube' ? validYouTubeHandle
+    valid: kind === 'youtube' ? validYouTubeHandle
       : archiveKinds.includes(kind) ? label : handle => /^[a-z0-9]+$/.test(handle),
     url: publicUrls[kind],
     archive: archiveKinds.includes(kind),
@@ -254,8 +256,7 @@ function lookup(platform, identifier, options) {
 }
 
 function cacheFile(platform, identifier, options) {
-  const name = platform === 'Google Play' ? createHash('sha256').update(playCacheName(identifier)).digest('hex') : identifier;
-  return 'handle-' + cachePlatform(platform, options) + '-' + name + '.json';
+  return 'handle-' + cachePlatform(platform, options) + '-' + identifier + '.json';
 }
 
 async function cached(platform, identifier, options) {
@@ -275,8 +276,8 @@ async function platformBatch(platform, handles, options, deadline) {
   const answers = new Map();
   const live = [];
   for (const handle of new Set(handles)) {
-    if ((platform !== 'Google Play' && !label(handle)) || !api.valid(handle)) {
-      answers.set(handle, { state: 'unknown', why: platform === 'Google Play' ? 'cannot check this name form' : 'cannot check this handle form' });
+    if (!label(handle) || !api.valid(handle)) {
+      answers.set(handle, { state: 'unknown', why: 'cannot check this handle form' });
       continue;
     }
     const identifier = api.identifier?.(handle) ?? handle;
@@ -362,14 +363,6 @@ async function withinPlatformBudget(budget, run) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-export async function checkGooglePlayNames(names, {
-  directory = cacheDir, now = new Date(), fetcher = globalThis.fetch, signal, env = process.env,
-} = {}) {
-  if (!embedChecksEnabled(env) || !names.length) return new Map();
-  return withinPlatformBudget(publicCheckTiming.budgetMs,
-    deadline => platformBatch('Google Play', names, { directory, now, fetcher, signal }, deadline));
 }
 
 // rows: [{ name, platforms?: ['GitHub', 'npm', 'Bluesky'], variants?: boolean, links?: boolean }]

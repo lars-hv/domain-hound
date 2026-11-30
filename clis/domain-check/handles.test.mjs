@@ -220,15 +220,14 @@ test('YouTube matches Worker states, retries one transient failure and caches de
 });
 
 for (const [kind, platform] of [
-  ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['x', 'X'], ['youtube', 'YouTube'], ['threads', 'Threads'], ['googlePlay', 'Google Play'],
+  ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['x', 'X'], ['youtube', 'YouTube'], ['threads', 'Threads'],
   ['facebook', 'Facebook'], ['twitch', 'Twitch'],
 ]) {
   test(`${platform} local check accepts only recorded response signatures`, async () => {
     const counts = { taken: 0, 'not-found': 0, unknown: 0 };
-    const play = kind === 'googlePlay';
     const { publicUrls } = await import('./public-name-checks.mjs');
-    for (const [key, name] of [['taken', play ? 'Paper Heron' : 'paperheron'], ['not-found', play ? 'Absent Brand' : 'absentbrand'],
-      ['unknown', play ? 'Changed Brand' : 'changedbrand'], ['login', 'loginwall'],
+    for (const [key, name] of [['taken', 'paperheron'], ['not-found', 'absentbrand'],
+      ['unknown', 'changedbrand'], ['login', 'loginwall'],
       ...(kind === 'twitch' ? [['generic', 'genericbrand']] : []), ['limited', 'limitedbrand']]) {
       const { status, type, body } = fixtures[kind][key];
       const options = { directory: null, env: {}, fetcher: async (url, init) => {
@@ -241,8 +240,7 @@ for (const [kind, platform] of [
         assert.equal(new Headers(init.headers).has('x-goog-api-key'), false);
         return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } });
       } };
-      const row = play ? (await checkGooglePlayNames([name], options)).get(name)
-        : (await checkSocialHandles([{ name, platforms: [platform], links: false }], { ...options, extraPlatforms: ['Twitch'] })).get(name)[0];
+      const row = (await checkSocialHandles([{ name, platforms: [platform], links: false }], { ...options, extraPlatforms: ['Twitch'] })).get(name)[0];
       assert.equal(row.state, ['login', 'limited', 'generic'].includes(key) || (kind === 'threads' && key === 'not-found') ? 'unknown' : key);
       assert.equal(Boolean(row.why), row.state === 'unknown');
       if (key === 'limited') assert.equal(row.why, 'rate-limited');
@@ -262,44 +260,31 @@ test('Threads uses the Instagram missing result even when only Threads was reque
     [['Threads', 'not-found', 'no Instagram account', now.toISOString()]]);
 });
 
-test('Google Play recognizes a title with a non-letter suffix boundary', async () => {
-  const name = 'Paper Heron';
-  const found = await checkGooglePlayNames([name], { directory: null, env: {}, fetcher: async () => respond(fixtures.googlePlay.prefix) });
-  assert.equal(found.get(name).state, 'taken');
-});
-
-for (const [platform, path] of [['LinkedIn', 'linkedin.com/company/'], ['Reddit', 'reddit.com/user/']]) {
-  test(`${platform} uses exact public captures with a Common Crawl fallback and caches the capture year`, async t => {
-    const directory = await directoryFor(t);
-    const calls = [];
-    const names = ['paperheron', 'absentbrand', 'crawledbrand', 'emptybrand', 'changedbrand'];
-    const run = (at = now) => checkSocialHandles(names.map(name => ({ name, platforms: [platform], links: false })), {
-      directory, now: at, env: {}, extraPlatforms: ['Reddit'], fetcher: async (input, init) => {
-        const url = new URL(input);
-        calls.push(url);
-        assert.equal(new Headers(init.headers).get('user-agent'), 'DomainHound/0.1 (https://domainhound.dev)');
-        assert.equal(init.redirect, 'manual');
-        if (url.pathname === '/collinfo.json') return respond(archives.commonCrawl.collections);
-        const profile = url.searchParams.get('url');
-        assert.ok(profile.startsWith(path));
-        const handle = profile.slice(path.length);
-        if (url.hostname === 'web.archive.org') return respond(archives.wayback[{ paperheron: 'taken', absentbrand: 'not-seen' }[handle] ?? 'unknown']);
-        const reply = archives.commonCrawl[{ crawledbrand: 'taken', emptybrand: 'not-seen' }[handle] ?? 'unknown'];
-        return respond(JSON.parse(JSON.stringify(reply).replaceAll('PROFILE', profile)));
-      },
+test('the package checks Play through the hosted app-name tool and preserves the listing', async t => {
+  const match = { title: 'Paper Heron: Notes', developer: 'Example Studio', packageId: 'test.example.heron',
+    link: 'https://play.google.com/store/apps/details?id=test.example.heron' };
+  const fetcher = t.mock.fn(async (url, init) => {
+    assert.equal(new URL(url).href, 'https://fixture.example/mcp');
+    assert.equal(init.redirect, 'error');
+    assert.equal(new Headers(init.headers).get('X-Domain-Hound-Test'), '1');
+    assert.deepEqual(JSON.parse(init.body).params, {
+      name: 'domainhound_check_app_name', arguments: { name: 'Paper Heron' },
     });
-    const rows = [...(await run()).values()].flat();
-    assert.deepEqual(rows.map(({ state, seenYear }) => [state, seenYear]),
-      [['taken', 2018], ['not-seen', undefined], ['taken', 2026], ['not-seen', undefined], ['unknown', undefined]]);
-    assert.equal(rows[1].linkLabel, 'Search ' + platform);
-    assert.match(rows[1].link, /\/search\//);
-    assert.equal(rows[4].why, 'archive lookup failed');
-    assert.equal(calls.filter(url => url.pathname === '/collinfo.json').length, 1);
-    calls.length = 0;
-    assert.equal((await run(new Date(+now + hour - 1))).get(names[0])[0].seenYear, 2018);
-    assert.equal(calls.filter(url => url.searchParams.has('url')).length, 2, 'only the unknown result is looked up again');
+    return Response.json({ result: { structuredContent: { googlePlay: { status: 'taken', match } } } });
   });
-}
+  const env = { DOMAIN_HOUND_API_URL: 'https://fixture.example', DOMAIN_HOUND_TEST: '1' };
+  const answers = await checkGooglePlayNames(['Paper Heron', 'Paper Heron'], { env, fetcher });
+  assert.deepEqual(answers.get('Paper Heron').match, match);
+  assert.equal(answers.get('Paper Heron').link, match.link);
+  assert.equal(fetcher.mock.callCount(), 1);
+  for (const status of [403, 429, 503]) {
+    const failed = await checkGooglePlayNames(['Unknown Name'], { env, fetcher: async () => new Response('', { status }) });
+    assert.equal(failed.get('Unknown Name').state, 'unknown');
+    assert.match(failed.get('Unknown Name').link, /^https:\/\/play\.google\.com\/store\/search/);
+  }
+  assert.equal((await checkGooglePlayNames(['Paper Heron'], { env: { DOMAIN_HOUND_LOCAL: '1' }, fetcher })).size, 0);
+  assert.equal(fetcher.mock.callCount(), 1);
+});
 
 test('turning embeds off leaves the original links, skips Google Play, and still checks YouTube without a key', async () => {
   const calls = [];

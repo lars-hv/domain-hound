@@ -36,7 +36,7 @@ test('the short recommendation obeys scope while both receipts retain every endi
   assert.match(lines[1], /^\.com first.*\$20\.00 today.*cedarheron\.com \$12\.00, then \$14\.00/);
   assert.match(result.say, /Keep Paper Heron\? Avoid\./);
   assert.match(result.say, /iOS: no app with this name/);
-  assert.match(result.say, /Google Play has no public search · \[Search Google Play\]/);
+  assert.match(result.say, /Couldn't check Google Play · \[Search Google Play\]/);
   assert.match(result.say, /Best available alternative: Cedar Heron/);
   assert.match(result.say, /Want it anyway\? \[Watch paperheron\.com\]/);
   assert.doesNotMatch(result.say, /[—–]|paperheron\.io|cedarheron\.no/);

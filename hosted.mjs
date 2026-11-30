@@ -1,11 +1,12 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { checkGooglePlayNames, checkSocialHandles, embedChecksEnabled, handleLabel, handleStates, publicProfiles } from './clis/domain-check/handles.mjs';
+import { checkSocialHandles, embedChecksEnabled, handleLabel, publicProfiles } from './clis/domain-check/handles.mjs';
 import { googlePlayLabel, googlePlayLinkLabel, playSearchLink } from './clis/domain-check/google-play.mjs';
+import { hostedBase } from './clis/domain-check/google-play-hosted.mjs';
 import { defaultEndings, normalizeName } from './clis/domain-check/name-search.mjs';
 import { rdapSignal } from './clis/domain-check/registry.mjs';
 import { searchApps } from './clis/domain-check/triage-sources.mjs';
 
-export const hostedBase = 'https://domainhound-mcp.domainhound.workers.dev';
+export { hostedBase };
 // Page-only evidence. Symbols survive the internal object spreads and stay out of MCP JSON.
 export const alternativeEndings = Symbol('alternative endings');
 export class HostedRateLimit extends Error {}
@@ -177,6 +178,9 @@ export function hostedClient(version, { env = process.env, fetchFn = fetch, appl
     const enabled = embedChecksEnabled(env);
     const definite = value => ['taken', 'not-found', 'not-seen'].includes(value);
     const checked = entries.filter(entry => Array.isArray(entry.nameChecks?.handles));
+    if (!enabled) for (const { name, nameChecks } of checked) {
+      nameChecks.googlePlay = { status: 'unknown', label: googlePlayLabel, linkLabel: googlePlayLinkLabel, link: playSearchLink(name) };
+    }
     const instagramAnswers = new Map(checked.flatMap(({ name, nameChecks }) => {
       const instagram = nameChecks.handles.find(row => row.platform === 'Instagram');
       return definite(instagram?.state) ? [[instagram.handle ?? normalizeName(name), instagram]] : [];
@@ -194,12 +198,8 @@ export function hostedClient(version, { env = process.env, fetchFn = fetch, appl
       wanted.get(handle).add(platform);
     }
     const rows = [...wanted].map(([name, platforms]) => ({ name, platforms: [...platforms], links: false }));
-    const play = checked.filter(({ nameChecks }) => !enabled || !definite(nameChecks.googlePlay?.status));
-    const options = { fetcher: fetchFn, env, signal };
-    const [handles, playResults] = await Promise.all([
-      checkSocialHandles(rows, { ...options, instagramAnswers, extraPlatforms: ['Reddit', 'Twitch'] }).catch(() => null),
-      checkGooglePlayNames(play.map(({ name }) => name), options).catch(() => null),
-    ]);
+    const handles = await checkSocialHandles(rows, { fetcher: fetchFn, env, signal, instagramAnswers,
+      extraPlatforms: ['Reddit', 'Twitch'] }).catch(() => null);
     for (const { platform, handle, row, nameChecks } of profiles) {
       const result = handles?.get(handle)?.find(result => result.platform === platform);
       if (!result) continue;
@@ -208,17 +208,6 @@ export function hostedClient(version, { env = process.env, fetchFn = fetch, appl
         why: result.why ?? null, ...(definite(result.state) && { source: 'local' }) };
       nameChecks.handles = row ? nameChecks.handles.map(entry => entry === row ? profile : entry)
         : [...nameChecks.handles, profile];
-    }
-    for (const { name, nameChecks } of play) {
-      const result = playResults?.get(name);
-      const status = result?.state ?? 'unknown';
-      nameChecks.googlePlay = {
-        ...nameChecks.googlePlay, status, checkedAt: result?.checkedAt ?? null,
-        label: enabled ? handleStates[status] : googlePlayLabel,
-        link: nameChecks.googlePlay?.link ?? playSearchLink(name), linkLabel: googlePlayLinkLabel,
-        why: enabled ? result?.why ?? (status === 'unknown' ? 'no clear answer in time' : null) : 'no public search',
-        ...(definite(status) && { source: 'local' }),
-      };
     }
   }
 

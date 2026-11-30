@@ -9,7 +9,7 @@ export { parsePlayCards, playSearchLink };
 const origin = 'https://play.google.com';
 const maxHtmlBytes = 4_000_000;
 
-export const googlePlayLabel = 'Google Play has no public search';
+export const googlePlayLabel = "Couldn't check Google Play";
 export const googlePlayLinkLabel = 'Search Google Play';
 
 export function readPlayCards(query) {
