@@ -18,7 +18,8 @@ import { candidateFields, compactScore, compareScores, scoreEligible, scoreHandl
 import { scoreLogger } from './clis/domain-check/score-log.mjs';
 import { alternativeEndings, hostedClient, hostedDebug } from './hosted.mjs';
 import { checkLines, generatedChecks, hostedChecks, hostedResult, visibleChecks } from './hosted-results.mjs';
-import { doneGuidance, shortBatchAnswer, shortDomainAnswer, shortIdeaAnswer } from './short-answer.mjs';
+import { doneGuidance, shortBatchAnswer, shortDomainParts, shortIdeaAnswer } from './short-answer.mjs';
+import { fitPaidAnswer, withoutReferral } from './referrals.mjs';
 import { capabilityArgs, capabilityDir, isEntry, packageJson } from './packaged.mjs';
 import { batchAnswer, batchArguments, batchFacts, batchGeneration, checkBatch, maxBatch } from './batch.mjs';
 
@@ -298,7 +299,7 @@ const errorResult = message => toolResult(errorText(message), true);
 // Keep the existing compact structured response, including the complete batch status list.
 function compactCheckResult(result, full) {
   if (result.isError) return result;
-  const { names, resultPage, pending, checks, nameEvidence } = result.structuredContent;
+  const { names, resultPage, pending, checks, nameEvidence, buy } = result.structuredContent;
   const text = result.content[0].text;
   const batch = (names?.length ?? 0) > 1;
   const listSources = !batch && (full || /All \d+ checked endings are taken\./.test(text));
@@ -334,6 +335,7 @@ function compactCheckResult(result, full) {
     ...(evidence?.length && { evidence }),
     ...(resultPage && { resultPage }), ...(pending && { pending }),
     ...(rows.length && { rows }),
+    ...(buy && { buy }),
   };
   return { ...result, structuredContent };
 }
@@ -387,10 +389,13 @@ function lookupResult(page, args, triage = false) {
   const options = { link, purchase: args.purchase === true, market: args.market, eligible: args.eligible, preferred: preferredFor(args),
     budget: args.budget, budgetThreeYearUsd: args.budgetThreeYearUsd, dislikes: args.dislikes, likes: args.likes, idea: args.idea };
   const withAlternatives = check => ({ ...check, alternatives: check[alternativeEndings] ?? check.alternatives });
+  const single = !triage && checks.length === 1 ? shortDomainParts(withAlternatives(checks[0]), options) : null;
   const short = triage
     ? shortIdeaAnswer(visibleChecks(checks ?? [], args, page.generation), { ...options, generated: Boolean(page.generation) })
-    : checks.length === 1 ? shortDomainAnswer(withAlternatives(checks[0]), options)
+    : single ? single.text
       : shortBatchAnswer(checks.map(withAlternatives), { market: args.market });
+  // The short structured recommendation carries the same verified paid link the text shows, and nothing else paid.
+  if (single?.buy) result.structuredContent.buy = single.buy;
   // The local fallback's own notice stays on the results page; the short answer carries only checked facts.
   const notes = args.purchase && !triage ? [page.quoteOffer ? 'Ask for a live Spaceship quote.' : 'This check leaves checkout to you.'] : [];
   const text = triage ? short : [
@@ -880,7 +885,7 @@ export async function serve({
       const reprice = row => {
         if (local || row.status !== 'available' || row.premium) return row;
         const list = (priceLists.get(row.ending) ?? []).filter(offer => offer.checkedAt && offer.source?.startsWith('https://'))
-          .map(offer => ({ ...offer, buyUrl: offer.buyUrl ? shopSearchUrl(shopIds.get(offer.shop), row.domain) : null }));
+          .map(offer => ({ ...withoutReferral(offer), buyUrl: offer.buyUrl ? shopSearchUrl(shopIds.get(offer.shop), row.domain) : null }));
         const mostRecent = [...(row.prices ?? []), ...list].sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
         const prices = [...new Map(mostRecent.map(offer => [offer.shop, offer])).values()]
           .sort((a, b) => a.threeYearUsd - b.threeYearUsd);
@@ -1302,7 +1307,7 @@ export async function serve({
       return;
     }
     if (typeof id !== 'string' && typeof id !== 'number') return error(null, -32600, 'Invalid request ID');
-    const reply = result => send({ id, result });
+    const reply = result => send({ id, result: fitPaidAnswer(result) });
     if (method === 'ping') return reply({});
     if (method === 'initialize') {
       if (negotiated) return error(id, -32600, 'Domain Hound is already negotiating or initialized');

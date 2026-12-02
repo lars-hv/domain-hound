@@ -17,6 +17,7 @@ import { datedListPrices, loadCachedCatalog, priceEvidenceUrl } from './clis/dom
 import { alternativeEndings } from './hosted.mjs';
 import { anchor, escape, paragraph, priceDay, publicShare, renderCards } from './results-cards.mjs';
 import { shareUrl } from './share.mjs';
+import { paidBuyUrl, plainOffer, referralDisclosure, referralLike, withoutReferral } from './referrals.mjs';
 import { compareScores, scoreEligible, scoreHeadline, scoreName } from './clis/domain-check/name-score.mjs';
 
 const cash = value => Number.isFinite(value) ? '$' + value.toFixed(2) : null;
@@ -545,14 +546,18 @@ function hostedPrices(row, pick, budget) {
     prices = pick.prices ?? [];
     if (!prices.length && pick.shop) prices = [{ ...pick, firstYearUsd: pick.firstPaymentUsd / (pick.minimumYears ?? 1) }];
   }
-  return prices.map(quote => {
-    const shop = shops[shopIds.get(quote.shop)];
-    // The hosted catalog sets its own price-only flag. Match both registrar and exact domain.
+  return prices.map(offer => {
+    const shop = shops[shopIds.get(offer.shop)];
+    // The hosted catalog sets its own price-only flag. Match both registrar and exact domain. A paid link must be
+    // the verified referral link for the same shop and domain; any other referral field is dropped.
+    const paid = paidBuyUrl(offer, row.domain);
+    const quote = plainOffer(offer, row.domain);
     const expected = shop && shop.url + encodeURIComponent(row.domain) + (shop.suffix ?? '');
-    const canBuy = !quote.dataOnly && expected && quote.buyUrl === expected
+    const canBuy = !quote.dataOnly && expected && (paid || quote.buyUrl === expected)
       && (!row.eligibility || row.eligibility.need || row.eligibility.note)
       && (budget == null || quote.firstPaymentUsd <= budget);
-    return { ...quote, buyUrl: canBuy ? expected : null };
+    return paid && canBuy ? { ...quote, buyUrl: paid, paidLink: true, referralDisclosure }
+      : { ...withoutReferral(quote), buyUrl: canBuy ? expected : null };
   });
 }
 
@@ -583,7 +588,8 @@ function checkedEvidence(check, rows, pick) {
       ? [makeSource(label, row.source, row.checkedAt)] : []),
     ...rows.flatMap(row => [
       ...(row.source && row.status !== 'owned' ? [makeSource(row.domain + ' · ' + row.status, row.source, row.checkedAt)] : []),
-      ...(row.status !== 'available' ? [] : (row.prices ?? []).map(offer => makeSource(row.domain + ' · ' + offer.shop + ' price', offer.source, offer.checkedAt))),
+      ...(row.status !== 'available' ? [] : (row.prices ?? []).map(offer => makeSource(row.domain + ' · ' + offer.shop + ' price',
+        referralLike(offer.source) ? null : offer.source, offer.checkedAt))),
     ]),
   ].filter(Boolean);
 }

@@ -100,6 +100,8 @@ For a live price quote, use `quote_domain` or explicitly request a shop check. S
 
 GitHub allows 60 anonymous API requests an hour. To check GitHub handles more often, set `DOMAIN_HOUND_GITHUB_TOKEN` to a token with no scopes; Domain Hound sends it only to `api.github.com`.
 
+Registrar referral links are off by default. For a local installation, `DOMAIN_HOUND_REFERRALS=1` opts in to disclosed links when the hosted service enables them for the npm channel. The referral never changes the price order.
+
 For the optional browser fallback, run `npm install domain-hound playwright && npx playwright install chromium` in a project directory and start your MCP client there. Ask for a live shop check to set the `confirm` tool flag, or use `--confirm` with the CLI.
 
 ### Guides
