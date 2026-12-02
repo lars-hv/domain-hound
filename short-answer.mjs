@@ -2,6 +2,7 @@ import { domainTier, rankedAlternatives, selectionReason, whoElse } from './name
 import { canRecommend, normalizeName, preferUnlocked, qualityRank } from './clis/domain-check/name-search.mjs';
 import { md } from './display.mjs';
 import { fitsBudget, preferenceScore, usMarket } from './host-context.mjs';
+import { buyLink, referralDisclosure } from './referrals.mjs';
 
 // The short answer is a small Markdown table plus at most two supporting lines. It never mentions a source that
 // failed, was blocked or is still running: that source is left out here and stays on the results page.
@@ -132,7 +133,21 @@ function domainRows(check, { primary, pick, also, owned, label }) {
 
 const domainHeader = ['', 'Domain', 'Status', 'Now', 'Then/yr', 'Where'];
 
-export function shortDomainAnswer(check, { link, purchase = false, market, eligible = [], preferred = [],
+// A Buy link only for the row the answer already recommends, and only when its offer carries a verified referral
+// link. The recommendation itself never depends on it.
+function paidRecommendation(pick, tableRows) {
+  if (!pick?.domain || !buyLink(pick, pick.domain).paid) return null;
+  const row = tableRows.find(row => row[0] === 'Best' && row[1] === cell(pick.domain) && row[2] === 'available');
+  if (!row || row[5] !== cell(pick.shop)) return null;
+  return { domain: pick.domain, shop: pick.shop, url: pick.buyUrl, paidLink: true, referralDisclosure };
+}
+
+export function shortDomainAnswer(check, options = {}) {
+  return shortDomainParts(check, options).text;
+}
+
+// The short answer for one check, with the paid recommendation it shows (or null) for the structured result.
+export function shortDomainParts(check, { link, purchase = false, market, eligible = [], preferred = [],
   budget, budgetThreeYearUsd, likes, dislikes, idea } = {}) {
   const ranked = Boolean(check.context || check.advice || check.ownedDomains?.length || check.ranked);
   const { query, ownedDomains = [], context } = check;
@@ -191,7 +206,9 @@ export function shortDomainAnswer(check, { link, purchase = false, market, eligi
   const { rows: tableRows, status: statusLine } = domainRows(check, { primary, pick, also, owned, label });
   const { us } = sources(check);
   const others = ranked ? whoElseLine(whoElse(context, { hasAdvice: true, idea })) : '';
-  const priced = tableRows.length ? table(domainHeader, tableRows) : '';
+  const buy = primary && pick?.domain === primary.domain ? paidRecommendation(pick, tableRows) : null;
+  const priced = tableRows.length ? table(domainHeader, tableRows)
+    + (buy ? '\n\nBuy: [' + cell(buy.domain) + ' at ' + cell(buy.shop) + '](' + buy.url + '). ' + referralDisclosure : '') : '';
   const takenExact = hit?.status === 'taken' && !owned.has(exact);
   const alternative = takenExact && primary && tableRows.some(row => row[1] === cell(primary.domain) && row[2] === 'available')
     ? 'Best available alternative: ' + cell(primary.domain) + '.' : '';
@@ -199,7 +216,7 @@ export function shortDomainAnswer(check, { link, purchase = false, market, eligi
   const text = sections.filter(Boolean).join('\n\n');
   const notes = [appsLine(check), headsUp(us, market), others];
   const shown = answer(text, notes, link);
-  return purchase && first && tableRows.length ? first + '\n\n' + shown : shown;
+  return { text: purchase && first && tableRows.length ? first + '\n\n' + shown : shown, buy };
 }
 
 // Several names or domains in one call: one row per entry.

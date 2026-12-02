@@ -2341,3 +2341,73 @@ test('a host naming brief carries market, cap, ownership and preferences into a 
   const capped = await mcp.ask(call(5, { ...context, budgetThreeYearUsd: 0, candidates }, 'check_batch'));
   assert.deepEqual(capped.result.structuredContent.picks.map(({ domain }) => domain), ['lanterngo.io']);
 });
+
+test('an opted-in hosted lookup adds one verified Buy link to the short answer and stays under 25 KB', async t => {
+  const name = 'lanternbay';
+  const disclosure = 'We may earn a referral. It never changes the order.';
+  const go = (shop, domain) => 'https://domainhound-mcp.domainhound.workers.dev/go/' + shop.toLowerCase() + '?d=' + domain + '&s=npm';
+  const offer = (shop, domain, index) => ({ shop, firstYearUsd: 10 + index, renewalUsd: 12 + index, firstPaymentUsd: 10 + index,
+    threeYearUsd: 34 + 3 * index, minimumYears: 1, checkedAt: '2026-12-01', source: 'https://prices.example/' + shop.toLowerCase(),
+    buyUrl: go(shop, domain), paidLink: true, referralDisclosure: disclosure });
+  const domains = ['com', 'ai', 'io', 'app', 'dev', 'co'].map(ending => ({ domain: name + '.' + ending, ending, status: 'available',
+    prices: ['Spaceship', 'Dynadot', 'Namecheap', 'NameSilo'].map((shop, index) => offer(shop, name + '.' + ending, index)) }));
+  const headers = [];
+  const host = hostedClient(version, { env: { DOMAIN_HOUND_API_URL: 'https://api.example.test', DOMAIN_HOUND_EMBED_CHECKS: 'off',
+    DOMAIN_HOUND_REFERRALS: '1' }, fetchFn: async (input, init) => {
+    assert.equal(new URL(input).pathname, '/v1/check');
+    headers.push(new Headers(init.headers).get('X-Domain-Hound-Referrals'));
+    return Response.json({ version: 1, query: { name, ascii: name, exactDomain: null }, complete: true, domains,
+      choice: { pick: { domain: name + '.com', ...domains[0].prices[0] } } });
+  } });
+  const mcp = await local(t, { hosted: host });
+  const short = (await mcp.ask(call(2, { query: name }))).result;
+  assert.deepEqual([...new Set(headers)], ['1']);
+  const text = short.content[0].text;
+  assert.match(text, /^\| Best \| lanternbay\.com \| available \| \$10\.00 \| \$12\.00 \| Spaceship \|$/m);
+  assert.equal(text.split('Buy: ').length, 2);
+  assert.ok(text.includes('Buy: [lanternbay.com at Spaceship](' + go('Spaceship', 'lanternbay.com') + '). ' + disclosure), text);
+  assert.deepEqual(short.structuredContent.buy, { domain: 'lanternbay.com', shop: 'Spaceship', url: go('Spaceship', 'lanternbay.com'),
+    paidLink: true, referralDisclosure: disclosure });
+  assert.ok(Buffer.byteLength(JSON.stringify(short)) < 25_000);
+  const full = (await mcp.ask(call(3, { query: name, detail: 'full' }))).result;
+  assert.ok(full.content[0].text.includes('[Spaceship](' + go('Spaceship', 'lanternbay.com') + ')'));
+  assert.equal(full.content[0].text.split(disclosure).length, 2);
+  assert.ok(Buffer.byteLength(JSON.stringify(full)) < 25_000);
+});
+
+test('a wide full referral reply keeps the verdicts and fits in 25 KB', async t => {
+  const names = ['examplealpha', 'examplebeta', 'examplegamma'];
+  const disclosure = 'We may earn a referral. It never changes the order.';
+  const hosted = { async check(name) {
+    const domains = ['com', 'ai', 'io', 'app', 'dev', 'co', 'net', 'org', 'info', 'xyz'].map(ending => {
+      const domain = name + '.' + ending;
+      const prices = ['Spaceship', 'Dynadot', 'Namecheap', 'Cloudflare'].map((shop, i) => ({
+        shop, firstYearUsd: 10 + i, firstPaymentUsd: 10 + i, renewalUsd: 12 + i, threeYearUsd: 34 + 3 * i,
+        minimumYears: 1, checkedAt: '2026-12-01', source: 'https://prices.example/' + shop.toLowerCase(),
+        buyUrl: 'https://domainhound-mcp.domainhound.workers.dev/go/' + shop.toLowerCase() + '?d=' + domain + '&s=npm',
+        paidLink: true, referralDisclosure: disclosure,
+      }));
+      return { domain, ending, status: 'available', prices };
+    });
+    return { query: { name, ascii: name, exactDomain: null }, domains, complete: true,
+      choice: { pick: { domain: domains[0].domain, ...domains[0].prices[0] } } };
+  } };
+  const mcp = await local(t, { hosted });
+  const reply = await mcp.ask(call(2, { names, detail: 'full' }));
+  assert.equal(reply.result.isError, false);
+  assert.ok(Buffer.byteLength(JSON.stringify(reply)) < 25_000);
+  assert.deepEqual(reply.result.structuredContent.rows.map(row => row.name), names);
+  assert.ok(reply.result.structuredContent.resultPage);
+});
+
+test('the local fallback stays plain with referrals switched on', async () => {
+  const options = JSON.stringify({ cwd: capability });
+  const args = ['--input-type=module', '-e', `import { serve } from ${JSON.stringify(server.href)}; await serve(${options});`];
+  const responses = await runServer(args, [...handshake(), call(2, { query: 'Example.COM' }), call(3, { query: 'Example.COM', detail: 'full' }),
+    call(4, { query: 'Example.COM' }, 'broker_find')], { DOMAIN_HOUND_TEST_LEGACY: '0', DOMAIN_HOUND_REFERRALS: '1' });
+  for (const id of [2, 3, 4]) {
+    const result = JSON.stringify(resultOf(responses, id));
+    assert.doesNotMatch(result, /\/go\/|referral|paidLink|sponsored/i);
+  }
+  assert.match(JSON.stringify(resultOf(responses, 4)), /https:\/\/www\.spaceship\.com\/domain-search\/\?query=example\.com/);
+});

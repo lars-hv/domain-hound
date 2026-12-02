@@ -4,6 +4,7 @@ import { compareScores, scoreEligible, scoreHandles, scoreName } from './clis/do
 import { relevantClasses } from './clis/domain-check/triage-sources.mjs';
 import { handleLabel } from './clis/domain-check/handles.mjs';
 import { googlePlayLabel, googlePlayLinkLabel, playSearchLink } from './clis/domain-check/google-play.mjs';
+import { buyLink, referralDisclosure, referralLike } from './referrals.mjs';
 
 const money = value => Number.isFinite(value) ? '$' + value.toFixed(2) : 'price at shop';
 const platforms = ['LinkedIn', 'X', 'Instagram', 'TikTok', 'YouTube', 'Threads', 'Facebook', 'Reddit', 'Twitch', 'GitHub'];
@@ -89,13 +90,17 @@ export function nameCheckLines(details, pending) {
   });
 }
 
-function priceLine(offer, cheapest) {
+// Whether a check shows a verified referral link among its available rows' prices.
+export const showsPaidLink = check => (check?.domains ?? []).some(row => row.status === 'available'
+  && (row.prices ?? []).some(offer => buyLink(offer, row.domain).paid));
+
+function priceLine(offer, cheapest, domain) {
   const term = offer.minimumYears > 1 ? ' · ' + money(offer.firstPaymentUsd) + ' upfront for ' + offer.minimumYears + ' years' : '';
-  return link(offer.shop, offer.buyUrl) + (cheapest ? ' (cheapest over three years)' : '') + ' · '
+  return link(offer.shop, buyLink(offer, domain).url) + (cheapest ? ' (cheapest over three years)' : '') + ' · '
     + money(offer.firstYearUsd) + ' first year · ' + money(offer.renewalUsd) + ' yearly renewal · '
     + money(offer.threeYearUsd) + ' over three years' + term
     + (offer.needsCloudflareDns ? ' · requires Cloudflare DNS' : '')
-    + (offer.checkedAt && offer.source ? ' · ' + link(offer.checkedAt.slice(0, 10), offer.source) : '');
+    + (offer.checkedAt && offer.source && !referralLike(offer.source) ? ' · ' + link(offer.checkedAt.slice(0, 10), offer.source) : '');
 }
 
 export function pickLine(pick) {
@@ -103,7 +108,8 @@ export function pickLine(pick) {
   return 'The Hound’s pick is ' + md(pick.domain) + ' at ' + md(pick.shop) + ' for ' + money(pick.threeYearUsd) + ' over three years.';
 }
 
-export function checkLines(check, pending, { local = false, includePick = true } = {}) {
+// disclose adds the referral disclosure under a paid price line; a caller that adds it once for many checks passes false.
+export function checkLines(check, pending, { local = false, includePick = true, disclose = true } = {}) {
   const { domains, choice, nameChecks, score } = check;
   const pick = choice?.pick;
   const taken = domains.filter(row => row.status === 'taken').map(row => row.domain);
@@ -117,9 +123,10 @@ export function checkLines(check, pending, { local = false, includePick = true }
     ...domains.filter(row => row.status === 'owned').map(row => 'Yours · ' + md(row.domain)),
     ...domains.filter(row => row.status === 'available').flatMap(row => [
       'Available · ' + md(row.domain),
-      ...(row.prices?.length ? row.prices.map((offer, index) => priceLine(offer, !local && index === 0)) : ['Check the price at the shop.']),
+      ...(row.prices?.length ? row.prices.map((offer, index) => priceLine(offer, !local && index === 0, row.domain)) : ['Check the price at the shop.']),
       ...(local && row.confirmed ? ['Confirmed at the shop.'] : []),
     ]),
+    ...(disclose && showsPaidLink(check) ? [referralDisclosure] : []),
     ...(taken.length ? ['Taken · ' + taken.map(md).join(', ') + '. '
       + link('Watch', 'https://domainhound.dev/watch/?domain=' + encodeURIComponent(taken[0]))
       + ' · Draft an offer · Try a new name'] : []),
@@ -197,12 +204,13 @@ export function hostedResult(checks, args, generation, { pending = false, failed
   const lines = [
     ...(shown.length ? shown.flatMap((check, index) => [
       ...(generation && !check.domains.length ? [md(check.query.name)] : hostedIntroLines(check, pending)),
-      ...checkLines(check, pending, { includePick: false }),
+      ...checkLines(check, pending, { includePick: false, disclose: false }),
       ...(index < shown.length - 1 ? [''] : []),
     ]) : [pending && generation?.suggestions?.length
       ? 'Checking domains for ' + generation.suggestions.map(entry => md(entry.name)).join(', ') + '.'
       : pending ? 'Still checking names and domains.' : 'No names passed the checks.']),
     ...warnings,
+    ...(shown.some(showsPaidLink) ? [referralDisclosure] : []),
     ...(pending ? ['The results page updates when the remaining checks finish.'] : []),
     ...(failed ? ['The remaining checks did not finish.'] : []),
     ...(generation?.question && !pending ? [md(generation.question)] : []),
