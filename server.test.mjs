@@ -136,7 +136,7 @@ test('advertises thirteen distinct tools with intent descriptions and complete a
   const { tools } = resultOf(responses, 2);
   assert.deepEqual(tools.map(tool => tool.name), ['check_domains', 'triage_names', 'check_batch', 'naming_brief', 'domainhound_generate_names', 'naming_guide', 'watch_domain',
     'taken_domain_dossier', 'my_domains', 'quote_domain', 'buy_domain', 'setup_domain', 'move_domain']);
-  const [check, triage, batch, naming, , , watch, , portfolio] = tools;
+  const [check, triage, batch, naming, generate, , watch, , portfolio] = tools;
   assert.equal(batch.inputSchema.properties.candidates.maxItems, 60);
   assert.deepEqual(batch.inputSchema.required, ['candidates']);
   assert.match(batch.description, /^Use this after naming_brief.*one call/);
@@ -172,6 +172,7 @@ test('advertises thirteen distinct tools with intent descriptions and complete a
   }
   assert.match(triage.description, /idea alone when host brainstorming is unavailable/);
   assert.equal(triage.inputSchema.properties.shortlist.type, 'boolean');
+  assert.equal(generate.annotations.readOnlyHint, false);
   assert.equal(watch.annotations.readOnlyHint, false);
   assert.equal(portfolio.annotations.readOnlyHint, false);
   assert.deepEqual(watch.inputSchema.required, ['domain']);
