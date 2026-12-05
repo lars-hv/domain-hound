@@ -59,26 +59,36 @@ function cloudflarePrices(html) {
   return prices;
 }
 
+// Porkbun's official public pricing API: one POST, no key, registration, renewal and transfer for every ending.
+const porkbunApi = 'https://api.porkbun.com/api/json/v3/pricing/get';
+
 const sources = {
   spaceship: read => read(priceEvidenceUrl('Spaceship'), spaceshipPrices),
-  porkbun: read => read('https://api.porkbun.com/api/json/v3/pricing/get', body => porkbunPrices(JSON.parse(body)),
-    { Accept: 'application/json' }),
-  dynadot: read => read(priceEvidenceUrl('Dynadot'), dynadotPrices, { 'Accept-Language': 'en-US', Cookie: 'currency=USD' }),
+  porkbun: read => read(porkbunApi, body => porkbunPrices(JSON.parse(body)), {
+    method: 'POST', body: '{}', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+  }),
+  dynadot: read => read(priceEvidenceUrl('Dynadot'), dynadotPrices,
+    { headers: { 'Accept-Language': 'en-US', Cookie: 'currency=USD' } }),
   cloudflare: read => read(priceEvidenceUrl('Cloudflare'), cloudflarePrices),
 };
+// The data source each refreshed list records next to its date. Shop pages stay the buyer-facing evidence links.
+const sourceUrls = { porkbun: porkbunApi };
+export const snapshotShopIds = [...Object.keys(sources), 'gandi'];
 
 export async function refreshSnapshot(current, { fetcher = globalThis.fetch, now = () => new Date(), pause = delay,
-  log = console.log } = {}) {
+  log = console.log, shops = snapshotShopIds } = {}) {
   if (!validCatalog(current) || !current.catalogs) throw new Error('The bundled price catalog is not valid.');
+  const unknown = shops.filter(id => !snapshotShopIds.includes(id));
+  if (unknown.length) throw new Error('Unknown shop: ' + unknown.join(', ') + '. Use ' + snapshotShopIds.join(', ') + '.');
   const catalogs = { ...current.catalogs };
   const refreshed = [];
   async function refresh(id, load) {
     let requests = 0;
-    async function read(url, parsePrices, headers) {
+    async function read(url, parsePrices, init = {}) {
       // Loads are sequential. Wait after a completed request before starting another at this shop.
       if (requests) await pause(8000);
       requests++;
-      const response = await fetcher(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+      const response = await fetcher(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw new Error('HTTP ' + response.status + ' ' + response.statusText);
       const body = await response.text();
       if (response.headers.get('cf-mitigated') === 'challenge' ||
@@ -94,17 +104,19 @@ export async function refreshSnapshot(current, { fetcher = globalThis.fetch, now
           Object.keys(current.catalogs[id]?.prices ?? {}).some(ending => !Object.hasOwn(prices, ending))) {
         throw new Error('incomplete or invalid list prices');
       }
-      catalogs[id] = source;
+      catalogs[id] = sourceUrls[id] ? { checkedAt: source.checkedAt, source: sourceUrls[id], prices } : source;
       refreshed.push(id);
       log(`${id}: ${requests} request(s), refreshed ${Object.keys(prices).length} rows`);
     } catch (error) {
       log(`${id}: ${requests} request(s), kept prior rows (${error.message})`);
     }
   }
-  await Promise.all(Object.entries(sources).map(([id, load]) => refresh(id, load)));
+  await Promise.all(Object.entries(sources).filter(([id]) => shops.includes(id)).map(([id, load]) => refresh(id, load)));
   const gaps = requiredEndings.filter(ending => !listedPrices({ catalogs }, ending).length);
   const gandiEndings = [...new Set([...Object.keys(current.catalogs.gandi?.prices ?? {}), ...gaps])];
-  if (gandiEndings.length) {
+  if (!shops.includes('gandi')) {
+    log('gandi: 0 requests, not selected');
+  } else if (gandiEndings.length) {
     await refresh('gandi', async read => {
       const prices = {};
       for (const ending of gandiEndings) {
@@ -126,8 +138,10 @@ export async function refreshSnapshot(current, { fetcher = globalThis.fetch, now
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // `--shop porkbun` (repeatable or comma-separated) refreshes only those shops and keeps every other dated list.
+  const shops = process.argv.slice(2).flatMap((arg, index, args) => args[index - 1] === '--shop' ? arg.split(',') : []);
   const current = JSON.parse(await readFile(target, 'utf8'));
-  const snapshot = await refreshSnapshot(current);
+  const snapshot = await refreshSnapshot(current, shops.length ? { shops } : {});
   const temporary = new URL(target.href + '.' + randomUUID() + '.tmp');
   await writeFile(temporary, JSON.stringify(snapshot, null, 2) + '\n');
   await rename(temporary, target);

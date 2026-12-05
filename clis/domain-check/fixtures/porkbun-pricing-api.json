@@ -1,0 +1,132 @@
+{
+  "status": "SUCCESS",
+  "pricing": {
+    "com": {
+      "registration": "10.00",
+      "renewal": "10.50",
+      "transfer": "10.25",
+      "coupons": {
+        "registration": {
+          "code": "EXAMPLECODE",
+          "max_per_user": 1,
+          "first_year_only": "yes",
+          "type": "amount",
+          "amount": 1
+        }
+      }
+    },
+    "ai": {
+      "registration": "70.00",
+      "renewal": "70.00",
+      "transfer": "140.00",
+      "coupons": []
+    },
+    "io": {
+      "registration": "20.00",
+      "renewal": "45.00",
+      "transfer": "45.00",
+      "coupons": []
+    },
+    "me": {
+      "registration": "13.00",
+      "renewal": "13.50",
+      "transfer": "13.25",
+      "coupons": []
+    },
+    "co": {
+      "registration": "14.00",
+      "renewal": "14.50",
+      "transfer": "14.25",
+      "coupons": []
+    },
+    "dev": {
+      "registration": "15.00",
+      "renewal": "15.50",
+      "transfer": "15.25",
+      "coupons": []
+    },
+    "app": {
+      "registration": "16.00",
+      "renewal": "16.50",
+      "transfer": "16.25",
+      "coupons": []
+    },
+    "si": {
+      "registration": "17.00",
+      "renewal": "17.50",
+      "coupons": []
+    },
+    "net": {
+      "registration": "18.00",
+      "renewal": "18.50",
+      "transfer": "18.25",
+      "coupons": []
+    },
+    "org": {
+      "registration": "19.00",
+      "renewal": "19.50",
+      "transfer": "19.25",
+      "coupons": []
+    },
+    "xyz": {
+      "registration": "20.00",
+      "renewal": "20.50",
+      "transfer": "20.25",
+      "coupons": []
+    },
+    "tech": {
+      "registration": "21.00",
+      "renewal": "21.50",
+      "transfer": "21.25",
+      "coupons": []
+    },
+    "sh": {
+      "registration": "22.00",
+      "renewal": "22.50",
+      "transfer": "22.25",
+      "coupons": []
+    },
+    "gg": {
+      "registration": "23.00",
+      "renewal": "23.50",
+      "transfer": "23.25",
+      "coupons": []
+    },
+    "studio": {
+      "registration": "24.00",
+      "renewal": "24.50",
+      "transfer": "24.25",
+      "coupons": []
+    },
+    "de": {
+      "registration": "25.00",
+      "renewal": "25.50",
+      "transfer": "25.25",
+      "coupons": []
+    },
+    "uk": {
+      "registration": "26.00",
+      "renewal": "26.50",
+      "coupons": []
+    },
+    "co.uk": {
+      "registration": "27.00",
+      "renewal": "27.50",
+      "transfer": "27.25",
+      "coupons": []
+    },
+    "eu": {
+      "registration": "28.00",
+      "renewal": "28.50",
+      "transfer": "28.25",
+      "coupons": []
+    },
+    "example-unlisted": {
+      "registration": "1.00",
+      "renewal": "1.00",
+      "transfer": "1.00",
+      "coupons": [],
+      "specialType": "handshake"
+    }
+  }
+}

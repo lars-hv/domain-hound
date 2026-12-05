@@ -139,6 +139,39 @@ test('snapshot refresh keeps blocked or incomplete shops and stops a multi-page 
   assert.deepEqual(gandiSteps, ['/en/domain/tld/com', 8000, '/en/domain/tld/io']);
 });
 
+test('snapshot refresh reads Porkbun from its official pricing API with one POST and can skip other shops', async () => {
+  const current = JSON.parse(await readFile(join(root, 'clis/domain-check/price-snapshot.json'), 'utf8'));
+  // Recorded response shape of POST https://api.porkbun.com/api/json/v3/pricing/get, with synthetic prices.
+  const fixture = JSON.parse(await readFile(join(root, 'clis/domain-check/fixtures/porkbun-pricing-api.json'), 'utf8'));
+  const checkedAt = '2026-12-06T10:00:00.000Z';
+  const calls = [], lines = [];
+  const snapshot = await refreshSnapshot(current, {
+    shops: ['porkbun'], now: () => new Date(checkedAt), log: line => lines.push(line), pause: async () => {},
+    fetcher: async (url, options) => {
+      calls.push([url, options.method ?? 'GET']);
+      // The API documents POST. A plain GET is what timed out on 5 Dec 2026.
+      if (options.method !== 'POST') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      assert.equal(options.headers['Content-Type'], 'application/json');
+      assert.deepEqual(JSON.parse(options.body), {});
+      return Response.json(fixture);
+    },
+  });
+  assert.deepEqual(calls, [['https://api.porkbun.com/api/json/v3/pricing/get', 'POST']]);
+  assert.ok(validCatalog(snapshot));
+  const porkbun = snapshot.catalogs.porkbun;
+  assert.equal(porkbun.checkedAt, checkedAt);
+  assert.equal(porkbun.source, 'https://api.porkbun.com/api/json/v3/pricing/get');
+  assert.deepEqual(Object.keys(porkbun.prices).sort(), Object.keys(current.catalogs.porkbun.prices).sort());
+  assert.deepEqual(porkbun.prices.com, { shop: 'Porkbun', firstYear: 10, renewal: 10.5, transfer: 10.25 });
+  assert.deepEqual(porkbun.prices.ai, { shop: 'Porkbun', firstYear: 70, renewal: 70, transfer: 140 });
+  assert.deepEqual(porkbun.prices.io, { shop: 'Porkbun', firstYear: 20, renewal: 45, transfer: 45 });
+  assert.equal(porkbun.prices.si.transfer, null);
+  for (const id of ['spaceship', 'dynadot', 'cloudflare']) assert.deepEqual(snapshot.catalogs[id], current.catalogs[id]);
+  assert.ok(lines.includes('porkbun: 1 request(s), refreshed 19 rows'), lines.join('\n'));
+  await assert.rejects(refreshSnapshot(current, { shops: ['namecheap'], fetcher: async () => assert.fail('no request') }),
+    /Unknown shop: namecheap/);
+});
+
 test('the package installs nothing and the smoke keeps its hard cold-start ceilings', async () => {
   assert.equal(pkg.bin['domain-hound'], 'dist/domain-hound.mjs');
   assert.equal(pkg.dependencies, undefined);

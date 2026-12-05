@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-05T21:22:51.414Z",
+  "checkedAt": "2026-12-05T21:44:43.870Z",
   "catalogs": {
     "spaceship": {
       "checkedAt": "2026-11-24T18:15:47.403Z",
@@ -55,7 +55,8 @@
       }
     },
     "porkbun": {
-      "checkedAt": "2026-11-25T09:07:26.876Z",
+      "checkedAt": "2026-12-05T21:44:43.870Z",
+      "source": "https://api.porkbun.com/api/json/v3/pricing/get",
       "prices": {
         "com": {
           "shop": "Porkbun",
@@ -71,21 +72,9 @@
         },
         "io": {
           "shop": "Porkbun",
-          "firstYear": 20.91,
+          "firstYear": 28.12,
           "renewal": 51.8,
           "transfer": 51.8
-        },
-        "me": {
-          "shop": "Porkbun",
-          "firstYear": 17.27,
-          "renewal": 17.27,
-          "transfer": 17.27
-        },
-        "co": {
-          "shop": "Porkbun",
-          "firstYear": 15.76,
-          "renewal": 31.2,
-          "transfer": 31.2
         },
         "dev": {
           "shop": "Porkbun",
@@ -99,11 +88,41 @@
           "renewal": 14.93,
           "transfer": 14.93
         },
+        "co": {
+          "shop": "Porkbun",
+          "firstYear": 2.37,
+          "renewal": 31.2,
+          "transfer": 31.2
+        },
+        "sh": {
+          "shop": "Porkbun",
+          "firstYear": 31.2,
+          "renewal": 46.65,
+          "transfer": 46.65
+        },
+        "tech": {
+          "shop": "Porkbun",
+          "firstYear": 6.99,
+          "renewal": 50.98,
+          "transfer": 50.98
+        },
+        "me": {
+          "shop": "Porkbun",
+          "firstYear": 17.27,
+          "renewal": 17.27,
+          "transfer": 17.27
+        },
         "si": {
           "shop": "Porkbun",
-          "firstYear": 19.95,
-          "renewal": 17.13,
+          "firstYear": 19.66,
+          "renewal": 16.88,
           "transfer": null
+        },
+        "xyz": {
+          "shop": "Porkbun",
+          "firstYear": 2.04,
+          "renewal": 14.21,
+          "transfer": 14.21
         },
         "net": {
           "shop": "Porkbun",
@@ -116,24 +135,6 @@
           "firstYear": 7.98,
           "renewal": 11.84,
           "transfer": 11.84
-        },
-        "xyz": {
-          "shop": "Porkbun",
-          "firstYear": 1.29,
-          "renewal": 14.21,
-          "transfer": 14.21
-        },
-        "tech": {
-          "shop": "Porkbun",
-          "firstYear": 6.99,
-          "renewal": 50.98,
-          "transfer": 50.98
-        },
-        "sh": {
-          "shop": "Porkbun",
-          "firstYear": 31.2,
-          "renewal": 46.65,
-          "transfer": 46.65
         },
         "gg": {
           "shop": "Porkbun",
@@ -155,13 +156,13 @@
         },
         "uk": {
           "shop": "Porkbun",
-          "firstYear": 5.66,
+          "firstYear": 4.37,
           "renewal": 5.66,
           "transfer": null
         },
         "co.uk": {
           "shop": "Porkbun",
-          "firstYear": 5.66,
+          "firstYear": 4.37,
           "renewal": 5.66,
           "transfer": null
         },
