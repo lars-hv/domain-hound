@@ -808,7 +808,7 @@ test('keeps all three naming calls under 8 KB and each listed tool text under it
   const shortlist = JSON.parse(triage);
   assert.deepEqual(Object.keys(shortlist), ['display', 'prices', 'names', 'legend']);
   assert.equal(shortlist.names[1].own.me.now, 2.5);
-  assert.match(shortlist.display, /Cheapest eligible \/ checkout/);
+  assert.match(shortlist.display, /\| Checkout \| Search checks \|/);
   // The checkout cell links the shop; the price stays once, on the ending's own line.
   assert.match(shortlist.display, /\[hushroom\.me\]\(https:\/\/www\.spaceship\.com\/domain-search\/\?query=hushroom\.me\) \|/);
   assert.match(shortlist.display, /\| Hush Room \| .*\.me \$2\.50, then \$20\.00\/yr, 8x jump<br>/);
