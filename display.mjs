@@ -282,14 +282,16 @@ function groupRows(rows, linesFor) {
 
 // For one bare name, the shared pick rule: the pick, then the cheapest first payment and the best three-year value
 // among the endings this buyer can register, each only when it is not the pick.
-function choiceLines(row, listPrices, eligible, preferred = []) {
+function choiceLines(row, listPrices, eligible, preferred = [], templates, best) {
   const free = (row.free ?? []).flatMap(option => {
     const domain = option.d.includes('.') ? option.d : row.name + '.' + option.d;
     const ending = suffix(domain);
     if (option.s === 'prem' || option.prem || premiumRisk(domain) || ineligible(ending, eligible)
       || (preferred.length && !preferred.includes(ending))) return [];
     const price = option.now != null ? option : listPrices[option.d];
-    return [{ domain, price, now: price?.now ?? null, total: threeYears(price)?.total ?? null }];
+    const buyUrl = (best?.domain === domain && safeLink(best.buyUrl, domain)) || templateLink(templates, price?.shop, domain);
+    return [{ domain, price, buyUrl, now: price?.now ?? null, renew: price?.renew ?? null,
+      renewalJump: price?.jump, total: threeYears(price)?.total ?? null }];
   });
   const rank = option => qualityRank(option.domain, preferred, eligible);
   const pick = choosePick(free, { requested: preferred, eligible });
@@ -354,7 +356,7 @@ export function checkDisplay(result, level = 0, purchase = false, preferred = []
   }
   for (const [reason, endings] of reasons) lines.push(endings.join(', ') + ' — ' + md(reason) + '.');
   if (result.complete === false) lines.push('Some checks did not finish in time; check those at a shop.');
-  if (rows.length === 1) lines.push(...choiceLines(rows[0], listPrices, eligible, preferred));
+  if (rows.length === 1) lines.push(...choiceLines(rows[0], listPrices, eligible, preferred, result.buyUrlTemplate, result.best));
   const best = result.best;
   const link = best && safeLink(best.buyUrl, best.domain);
   if (link) {

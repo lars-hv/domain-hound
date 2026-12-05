@@ -711,9 +711,9 @@ test('forwards triage with twenty-name validation and descriptions', async () =>
   assert.deepEqual(one.names[0].notes, ['iOS app: Example One (Example Inc., 12 ratings)']);
   assert.ok(one.names[0].memorable);
   assert.match(one.say, /Keep Example One\? Check first/);
-  // .co renews at $31.05 ($65.21 over 3 years), so the pick is .app within $60; .co is the cheapest upfront line.
+  // .co renews at $31.05 ($65.21 over 3 years), so it stays out of the cheapest-upfront comparison.
   assert.match(one.say, /^The Hound’s pick is exampleone\.app at Spaceship for \$37\.26 over three years\./m);
-  assert.match(one.say, /^Cheapest: \[exampleone\.co\]\([^)]+\) \$3\.11, then \$31\.05 \(renewal jumps\)/m);
+  assert.doesNotMatch(one.say, /^Cheapest:/m);
   assert.doesNotMatch(one.say, /\[x\]\(/);
   assert.match(await readFile(new URL(one.resultPage), 'utf8'), /exampleone\.ai[\s\S]*?\$160\.02/);
   assert.match(errorText(responses, 6), /product description/);
@@ -1531,7 +1531,7 @@ test('hosted domain checks keep shop order and recover a rate-limited App Store 
   assert.equal(answer.checks[0].nameChecks.appStore.source, 'local');
   assert.equal(answer.checks[0].nameChecks.appStore.status, 'taken');
   assert.deepEqual(answer.checks[0].domains[0].prices.map(row => row.shop), ['Dynadot', 'Porkbun']);
-  assert.match(answer.display, /The Hound’s pick[\s\S]*App Store \(iOS\)[\s\S]*Google Play \(Android\)[\s\S]*Heads-up[\s\S]*Dynadot.*cheapest over three years[\s\S]*Porkbun/);
+  assert.match(answer.display, /The Hound’s pick[\s\S]*App Store \(iOS\)[\s\S]*Google Play \(Android\)[\s\S]*Heads-up[\s\S]*Dynadot.*cheapest upfront[\s\S]*Porkbun/);
   assert.match(answer.display, /App Store \(iOS\) · Taken.*Exampleheron/);
   assert.match(answer.display, /Taken · exampleheron\.com.*Watch.*Draft an offer.*Try a new name/);
   assert.equal(answer.checks[0].details, undefined);

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { domainToASCII, fileURLToPath, pathToFileURL } from 'node:url';
 import { deadlineClock } from '../../test-support/deadline-clock.mjs';
 import { checkText, triageText } from '../../display.mjs';
+import { checkLines as offerLines, hostedResult } from '../../hosted-results.mjs';
 import { writeCache } from './cache.mjs';
 import { parseDynadot } from './confirm.mjs';
 import { agentResult, normalize } from './index.mjs';
@@ -160,7 +161,7 @@ test('the shop parser reads whole-dollar prices and the Registry Premium label',
   assert.equal(parseDynadot('example.dev\n is available\nRenewal $12.50\n$1,234', 'example.dev').price, 1234);
 });
 
-test('a renewal jump is said on the price line, with one cheapest-now and one best-value line', () => {
+test('cheapest-now skips a renewal jump and keeps both .ai payments visible', () => {
   const template = { Dynadot: 'https://www.dynadot.com/domain/search?domain={domain}' };
   const payload = {
     complete: true, priceListDate: day, buyUrlTemplate: template,
@@ -174,10 +175,8 @@ test('a renewal jump is said on the price line, with one cheapest-now and one be
   const display = displayOf(payload);
   assert.match(display, /^- lanternbay\.co \$3\.11, then \$31\.05\/yr, 10x jump \(list price\)$/m);
   assert.match(display, /^- lanternbay\.ai \$159\.96\/\$159\.96 2y list price$/m);
-  // .co renews at $31.05 ($65.21 over 3 years), so the pick is .com within $60; .co is only the cheapest upfront.
-  // .com is also the best 3-year value, so it gets no separate line. .ai is never the default pick.
-  assert.match(display, /^Pick: lanternbay\.com\nCheapest now: lanternbay\.co$/m);
-  assert.doesNotMatch(display, /^Best value:|^Pick: lanternbay\.ai/m);
+  assert.match(display, /^Pick: lanternbay\.com$/m);
+  assert.doesNotMatch(display, /^Cheapest now:|^Best value:|^Pick: lanternbay\.ai/m);
   // Each number appears in one place only.
   for (const amount of ['$31.05', '$10.68', '$9.48']) assert.equal(count(display, amount), 1, amount);
 
@@ -187,6 +186,27 @@ test('a renewal jump is said on the price line, with one cheapest-now and one be
   const shown = displayOf(twoYear);
   assert.match(shown, /^- lanternbay\.ai \$10\.00 2y, then \$50\.00\/2y, 5x jump \(list price\)$/m);
   assert.match(shown, /^Best value: lanternbay\.ai, \$60\.00 over 3 years \(covers 4 years\)$/m);
+});
+
+test('hosted cheapest offer requires checkout and compares the .ai two-year first payment', () => {
+  const domain = 'lanternbay.ai';
+  const price = (shop, firstYearUsd, renewalUsd, buyUrl) => ({ shop, firstYearUsd, renewalUsd, buyUrl, minimumYears: 2,
+    firstPaymentUsd: firstYearUsd * 2, renewalPaymentUsd: renewalUsd * 2, threeYearUsd: (firstYearUsd + renewalUsd) * 2 });
+  const prices = [price('Porkbun', 10, 10, null), price('Gandi', 20, 60, 'https://shop.gandi.net/'),
+    price('Dynadot', 42, 42, 'https://www.dynadot.com/'), price('Spaceship', 40, 50, 'https://www.spaceship.com/')];
+  const compare = prices => offerLines({ query: { name: domain }, choice: {}, domains: [{ domain, status: 'available', prices }] }, false).join('\n');
+  const text = compare(prices);
+  assert.match(text, /Spaceship.*cheapest upfront.*\$80\.00 upfront for 2 years/);
+  assert.doesNotMatch(text, /(?:Porkbun|Gandi|Dynadot).*cheapest/);
+  assert.doesNotMatch(compare(prices.slice(0, 2)), /cheapest/);
+  const dev = { ...price('Dynadot', 55, 55, 'https://www.dynadot.com/'), minimumYears: 1,
+    firstPaymentUsd: 55, renewalPaymentUsd: 55, threeYearUsd: 165 };
+  const compareDomains = domains => hostedResult([{ query: { name: 'lanternbay' }, domains, choice: { cheapest: prices[0] } }], {}).checks[0].choice.cheapest;
+  const ai = { domain, ending: 'ai', status: 'available', prices };
+  const choice = compareDomains([ai, { domain: 'lanternbay.dev', ending: 'dev', status: 'available', prices: [dev] }]);
+  assert.equal(choice.domain, 'lanternbay.dev');
+  assert.equal(choice.firstPaymentUsd, 55);
+  assert.equal(compareDomains([ai]).firstPaymentUsd, 80);
 });
 
 test('a checkout cell always links a trusted shop search, never an empty or null link', () => {
@@ -206,6 +226,7 @@ test('a checkout cell always links a trusted shop search, never an empty or null
 test('.no says plainly that the buyer is not eligible until they say they qualify', () => {
   const base = {
     complete: true, priceListDate: day, eligibility: { no: 'Norwegian address plus organization number or personal ID required' },
+    buyUrlTemplate: { Dynadot: 'https://www.dynadot.com/domain/search?domain={domain}' },
     names: [{ name: 'lanternbay', free: [{ d: 'no', s: 'nc' }, { d: 'com', s: 'nc' }] }],
     listPrices: { no: { now: 7.91, renew: 7.91, shop: 'Dynadot' }, com: { now: 9.48, renew: 10.68, shop: 'Dynadot' } },
   };

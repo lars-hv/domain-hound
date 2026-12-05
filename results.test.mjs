@@ -98,7 +98,7 @@ test('a partial shop quote keeps renewal unknown and an exact offer above budget
   const html = await readFile(new URL(batch.resultPage), 'utf8');
   assert.match(html, /example\.com[\s\S]*?<td>\$18\.00<\/td><td>No price/);
   assert.doesNotMatch(batch.say, /\$10\.68|\$30\.84/);
-  assert.match(batch.say, /renewal at shop/);
+  assert.doesNotMatch(batch.say, /^Cheapest:/m);
   assert.match(html, /reserved\.com<\/code><small>Not offered for registration[^<]*<\/small><\/th><td>No price<\/td><td>No price/);
   assert.doesNotMatch(html, /query=reserved\.com/);
 

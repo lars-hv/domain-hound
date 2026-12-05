@@ -88,15 +88,15 @@ test('the pick rule: best quality within $60 over 3 years, else the least paid o
   assert.equal(choosePick([locked, unlocked]), unlocked);
 });
 
-test('baseline prices: the pick is .com, with distinct cheapest-upfront and 3-year value lines and every row kept', async t => {
+test('baseline prices: the pick is .com, with a 3-year value line and promotional offers still visible', async t => {
   const { say, html, md, shared } = await receipt(t, lookup([both('exampleheron'), both('examplewren')]));
   assert.match(say, /^1\. exampleheron\.com \$9\.48, then \$10\.68 list price/m);
   assert.match(say, /^2\. examplewren\.com \$9\.48, then \$10\.68 list price/m);
-  assert.match(say, /^Cheapest: \[exampleheron\.xyz\]\(https:\/\/www\.dynadot\.com\/domain\/search\?domain=exampleheron\.xyz\) \$1\.50, then \$14\.45 \(renewal jumps\)/m);
+  assert.doesNotMatch(say, /^Cheapest:/m);
   assert.match(say, /^Best value: exampleheron\.xyz, \$30\.40 in payments due in 3 years \(list price checked 2026-11-25, renewal jumps\)\.$/m);
   assert.doesNotMatch(say, /^Fallback:/m);
   assert.doesNotMatch(html, /Fallback:/);
-  assert.match(html, /<div class="comparison">.*Cheapest: .*Best value: exampleheron\.xyz.*<\/div>/s);
+  assert.match(html, /<div class="comparison">.*Best value: exampleheron\.xyz.*<\/div>/s);
   for (const domain of ['exampleheron.com', 'exampleheron.xyz', 'examplewren.com', 'examplewren.xyz']) {
     assert.ok(md.includes('| ' + domain + ' |'), domain);
     assert.ok(html.includes('<code>' + domain + '</code>'), domain);
@@ -179,7 +179,7 @@ test('an explicitly requested ending or exact domain ranks first and is never de
 
   const order = await receipt(t, lookup([both('exampleheron')]), { endings: ['com', 'xyz'] });
   assert.match(order.say, /\.com, \.xyz first\. 1\. exampleheron\.com \$9\.48/);
-  assert.match(order.say, /^Cheapest: \[exampleheron\.xyz\]/m);
+  assert.doesNotMatch(order.say, /^Cheapest:/m);
   assert.match(order.say, /^Best value: exampleheron\.xyz, \$30\.40/m);
 
   const typed = await receipt(t, lookup([{ name: 'examplewren.xyz', free: free(['xyz']) }, both('exampleheron')]));
@@ -230,7 +230,8 @@ test('structured best value compares known three-year totals', () => {
 
 test('legacy check and screen displays use the same pick and lines', () => {
   const { display } = JSON.parse(checkText({ names: [both('exampleheron')], listPrices: prices() }));
-  assert.match(display, /^Pick: exampleheron\.com\nCheapest now: exampleheron\.xyz\nBest value: exampleheron\.xyz, \$30\.40 over 3 years$/m);
+  assert.match(display, /^Pick: exampleheron\.com\nBest value: exampleheron\.xyz, \$30\.40 over 3 years$/m);
+  assert.doesNotMatch(display, /^Cheapest now:/m);
   assert.match(display, /^- exampleheron\.xyz \$1\.50, then \$14\.45\/yr, 10x jump \(list price\)$/m);
   const asked = JSON.parse(checkText({ names: [both('exampleheron')], listPrices: prices() }, false, { preferred: ['xyz'] }));
   assert.match(asked.display, /^Pick: exampleheron\.xyz$/m);

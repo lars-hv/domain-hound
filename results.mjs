@@ -116,7 +116,8 @@ function resultGroups(data, eligibleEndings, preferred = []) {
       const shop = usd.shop ?? raw?.shop ?? shops[fallbackShop(ending)]?.name;
       const eligible = canRecommend(ending, eligibleList);
       const shopUrl = shopSearchUrl(shopIds.get(shop) ?? fallbackShop(ending), domain);
-      const checkout = taken || reserved || !eligible ? null : [raw?.checkout, shopUrl].find(url => safeLink(url, domain)) ?? null;
+      const checkout = taken || reserved || !eligible || raw?.checkout === null
+        ? null : [raw?.checkout, shopUrl].find(url => safeLink(url, domain)) ?? null;
       return { domain, ending, rank: qualityRank(domain, requested, eligibleList), state, status, ...usd, total,
         shop, checkout, eligible, source, evidence: raw?.source, ...(raw?.savings && { savings: raw.savings }),
         ...(includePrice && dnsNeed(usd.shop) && { dns: cloudflareDns }),
@@ -195,7 +196,8 @@ function receiptSelection(groups, args, triage, eligible = [], local = false) {
   // Triage recommendations require a name that passed its filters. Availability-only checks still show domain offers.
   const candidates = exact ? [] : groups.flatMap(group => triage && !scoreEligible(group.row) ? [] : group.records
     .filter(record => inScope(record) && (record.state === 'free' || record.priceLabel === 'Shop quote'))
-    .map(record => ({ group, record, domain: record.domain, now: record.now ?? null, total: record.total ?? null, buyUrl: record.checkout })));
+    .map(record => ({ group, record, domain: record.domain, now: record.now ?? null, renew: record.renew ?? null,
+      renewalJump: record.jump, total: record.total ?? null, buyUrl: record.checkout })));
   const context = group => ({ requested: group.row.name.includes('.') ? [...preferred, group.row.name] : preferred,
     eligible, budget });
   // Across names, every exact domain the person typed counts as asked for.
@@ -238,7 +240,7 @@ function checkedOption(record) {
   const term = record.term ?? 1;
   return { domain: record.domain, shop: record.shop, firstYearUsd: record.now == null ? null : record.now / term,
     renewalUsd: record.renew == null ? null : record.renew / term, renewalPaymentUsd: record.renew, firstPaymentUsd: record.now, threeYearUsd: record.total,
-    minimumYears: term, buyUrl: record.checkout, needsCloudflareDns: Boolean(record.dns),
+    minimumYears: term, buyUrl: record.checkout, renewalJump: record.jump, needsCloudflareDns: Boolean(record.dns),
     checkedAt: record.priceAt, source: record.priceLabel === 'Shop quote' ? record.checkout : priceEvidenceUrl(record.shop, record.ending) ?? record.checkout };
 }
 
@@ -351,7 +353,7 @@ function summary(groups, args, triage, selection, local = false) {
     running.length ? 'Still checking ' + running.join(', ') + '. The results page updates by itself.' : null,
     ...offerLines,
     // Cheapest upfront and best value over 3 years each get a line only when they are not the pick.
-    cheapest?.record !== best?.record || !best ? 'Cheapest: ' + (cheapest ? label(cheapest) : best ? 'needs a shop quote.' : 'none found in scope.') : null,
+    cheapest && cheapest.record !== best?.record ? 'Cheapest: ' + label(cheapest) : null,
     value?.record !== best?.record || !best ? 'Best value: ' + (value ? value.record.domain + ', ' + cash(value.record.total) + ' in payments due in 3 years'
       + ' (' + value.record.priceLabel.toLowerCase() + priceDate(value.record) + (value.record.jump ? ', renewal jumps' : '') + ')'
       + caution(value) : 'needs a shop quote') + '.' : null,
