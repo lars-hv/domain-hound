@@ -1,5 +1,6 @@
 import { attributed, md } from './display.mjs';
 import { canRecommend, cheapestOffer, choosePick, normalizeName } from './clis/domain-check/name-search.mjs';
+import { priceDayIso } from './clis/domain-check/prices.mjs';
 import { compareScores, scoreEligible, scoreHandles, scoreName } from './clis/domain-check/name-score.mjs';
 import { relevantClasses } from './clis/domain-check/triage-sources.mjs';
 import { handleLabel } from './clis/domain-check/handles.mjs';
@@ -96,16 +97,19 @@ export const showsPaidLink = check => (check?.domains ?? []).some(row => row.sta
 
 function priceLine(offer, cheapest, domain) {
   const term = offer.minimumYears > 1 ? ' · ' + money(offer.firstPaymentUsd) + ' upfront for ' + offer.minimumYears + ' years' : '';
+  const date = priceDayIso(offer.checkedAt);
   return link(offer.shop, buyLink(offer, domain).url) + (cheapest ? ' (cheapest upfront)' : '') + ' · '
     + money(offer.firstYearUsd) + ' first year · ' + money(offer.renewalUsd) + ' yearly renewal · '
     + money(offer.threeYearUsd) + ' over three years' + term
     + (offer.needsCloudflareDns ? ' · requires Cloudflare DNS' : '')
-    + (offer.checkedAt && offer.source && !referralLike(offer.source) ? ' · ' + link(offer.checkedAt.slice(0, 10), offer.source) : '');
+    + (date ? ' · price checked ' + link(date, referralLike(offer.source) ? null : offer.source) : '');
 }
 
 export function pickLine(pick) {
   if (pick.owned) return 'You own ' + md(pick.domain) + '.';
-  return 'The Hound’s pick is ' + md(pick.domain) + ' at ' + md(pick.shop) + ' for ' + money(pick.threeYearUsd) + ' over three years.';
+  const date = priceDayIso(pick.checkedAt);
+  return 'The Hound’s pick is ' + md(pick.domain) + ' at ' + md(pick.shop) + ' for ' + money(pick.threeYearUsd) + ' over three years.'
+    + (date ? ' Price checked ' + date + '.' : '');
 }
 
 // disclose adds the referral disclosure under a paid price line; a caller that adds it once for many checks passes false.
@@ -225,7 +229,7 @@ export function hostedResult(checks, args, generation, { pending = false, failed
     ...(failed ? ['The remaining checks did not finish.'] : []),
     ...(generation?.question && !pending ? [md(generation.question)] : []),
     ...((generation?.priceSnapshot ?? checks[0]?.priceSnapshot)?.checkedAt
-      ? ['Dated list prices in USD before tax · ' + md((generation?.priceSnapshot ?? checks[0].priceSnapshot).checkedAt.slice(0, 10))] : []),
+      ? ['List prices in USD before tax.'] : []),
   ];
   const names = checks.map(check => {
     const key = row => row.variant ? row.domain : row.ending;

@@ -18,7 +18,7 @@ import { namePresence, triageNames } from './triage.mjs';
 import { validCandidate } from './name-score.mjs';
 import { refreshTranco } from './traction.mjs';
 import {
-  catalogPrice, dynadotOffer, linkable, money, offer, porkbunOffer, rankedFirstYear, shops, shopSearchUrl, threeYearCost, transferStrategy, vatNorway,
+  catalogPrice, dynadotOffer, linkable, money, offer, porkbunOffer, priceDayIso, rankedFirstYear, shops, shopSearchUrl, threeYearCost, transferStrategy, vatNorway,
 } from './prices.mjs';
 
 const runFile = promisify(execFile);
@@ -324,9 +324,11 @@ function shopCheckReason(row, rateLimited) {
   return reason.split('; ').at(-1).slice(0, 80) || 'Registry did not answer in time';
 }
 
-function agentPrice({ firstPayment: now, renewalPayment: renew, threeYear: y3, minimumYears, renewalJump, shop }) {
+function agentPrice({ firstPayment: now, renewalPayment: renew, threeYear: y3, minimumYears, renewalJump, shop, priceCheckedAt }) {
+  const priceAt = priceDayIso(priceCheckedAt);
   return { ...(now != null && { now }), ...(renew != null && { renew }), ...(y3 != null && { y3 }),
-    ...(minimumYears > 1 && { term: minimumYears }), ...(renewalJump && { jump: true }), ...(shop && { shop }) };
+    ...(minimumYears > 1 && { term: minimumYears }), ...(renewalJump && { jump: true }), ...(shop && { shop }),
+    ...(priceAt && (now != null || renew != null) && { priceAt }) };
 }
 
 // The shop quote time as HH:MM UTC.
@@ -354,7 +356,7 @@ function compactAgentResult(groups, names, complete, checkedAt, batch, rateLimit
       const benchmark = !batch && row.exact && row.status === 'taken' && row.listPrice
         && (row.tld === 'ai' || !premiumRisk(row.domain));
       if ((batch || benchmark) && !confirmed && !premium && row.status !== 'reserved' && listPrices[d]?.now == null) {
-        const listed = row.listPrice ? agentPrice(row.listPrice) : price;
+        const listed = row.listPrice ? agentPrice({ ...row.listPrice, priceCheckedAt: row.listPrice.checkedAt }) : price;
         if (Object.keys(listed).length) listPrices[d] = listed;
       }
       const date = (row.priceCheckedAt ?? (batch || benchmark ? row.listPrice?.checkedAt : null))?.slice(0, 10);
@@ -580,7 +582,8 @@ async function endingBenchmarks(domain, options) {
     const quote = listQuote(catalog, { domain: label + '.' + tld, tld }, now, bundled);
     if (quote.price == null) continue;
     const costs = termCosts(tld, quote.price, quote.renewal);
-    prices[tld] = agentPrice({ ...costs, renewalJump: quote.renewal > 2 * quote.price, shop: quote.shop });
+    prices[tld] = agentPrice({ ...costs, renewalJump: quote.renewal > 2 * quote.price,
+      shop: quote.shop, priceCheckedAt: quote.priceCheckedAt });
   }
   return prices;
 }

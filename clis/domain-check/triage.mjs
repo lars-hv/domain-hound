@@ -1,7 +1,7 @@
 import { canRecommend, comparePicks, defaultEndings, eligibilityNotes, nameCandidates, pickName, normalizeName, searchCandidates,
   searchKey, validEligibility, validEndings } from './name-search.mjs';
 import { compactScore, compareScores, scoreEligible, scoreHandles, scoreName, validCandidate } from './name-score.mjs';
-import { shopSearchUrl } from './prices.mjs';
+import { priceDayIso, shopSearchUrl } from './prices.mjs';
 import { checkHandles, compactText, handleSearches, letters, markOrder, searchApps, searchEntities, searchMarks, trademarkSearches }
   from './triage-sources.mjs';
 import { checkOffice, officeAnswered, officeNames } from './trademarks.mjs';
@@ -705,12 +705,14 @@ export function googleCandidates(rows, requested, eligible, budget) {
 }
 
 function priceEntry(row) {
+  const priceAt = priceDayIso(row.priceCheckedAt);
   return {
     ...(row.firstPayment != null && { now: row.firstPayment }),
     ...(row.renewalPayment != null && { renew: row.renewalPayment }),
     ...(row.minimumYears > 1 && { term: row.minimumYears }),
     ...(row.renewalJump && { jump: true }),
     ...(row.shop && { shop: row.shop }),
+    ...(priceAt && (row.firstPayment != null || row.renewalPayment != null) && { priceAt }),
   };
 }
 
@@ -745,8 +747,10 @@ function topChoices(rows, requested, eligible, budget) {
       return {
         name, verdict, reason, domain: best?.domain ?? null, ending: best?.tld ?? null,
         now: best?.firstPayment ?? null, renew: best?.renewalPayment ?? null, term: best?.minimumYears ?? null,
+        ...(best?.priceCheckedAt && { priceAt: priceDayIso(best.priceCheckedAt) }),
         ...(value && { bestValue: { domain: value.domain, now: value.firstPayment,
-          renew: value.renewalPayment, term: value.minimumYears, y3: value.threeYear } }),
+          renew: value.renewalPayment, term: value.minimumYears, y3: value.threeYear,
+          ...(value.priceCheckedAt && { priceAt: priceDayIso(value.priceCheckedAt) }) } }),
       };
     });
 }

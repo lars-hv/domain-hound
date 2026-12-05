@@ -122,7 +122,8 @@ function resultGroups(data, eligibleEndings, preferred = []) {
         shop, checkout, eligible, source, evidence: raw?.source, ...(raw?.savings && { savings: raw.savings }),
         ...(includePrice && dnsNeed(usd.shop) && { dns: cloudflareDns }),
         priceLabel: usd.now != null || usd.renew != null ? (confirmed ? 'Shop quote' : taken ? 'Standard list price benchmark' : 'List price') : '',
-        checkedAt: raw?.checkedAt ?? data.checkedAt, priceAt: confirmed ? raw?.checkedAt ?? data.checkedAt : raw?.priceAt ?? data.priceListDate,
+        checkedAt: raw?.checkedAt ?? data.checkedAt,
+        priceAt: confirmed ? raw?.checkedAt ?? data.checkedAt : quote.priceAt ?? raw?.priceAt ?? data.priceListDate,
         site: raw?.site ?? detail.details?.sites?.[ending] ?? row.details?.sites?.[ending] };
     });
     // Free rows first, then in the quality order (a typed exact domain is requested), then by upfront payment.
@@ -291,7 +292,7 @@ function localCheckSummary(group, args, selection, priceListDate) {
     ? localExactPick(records, args, exactDomain)
     : selection.best?.record && checkedOption(selection.best.record);
   const lines = checkLines({ domains, choice: { pick }, query: { name: row.name, exactDomain }, score: row.score }, false, { local: true });
-  if (priceListDate) lines.push('Dated list prices in USD before tax · ' + priceListDate);
+  if (priceListDate) lines.push('List prices in USD before tax.');
   const savings = selection.best ? [savingsLine(selection.best.record)].filter(Boolean) : [];
   return { lines: attributed(lines.join('\n'), Boolean(args.purchase || exactDomain)).split('\n'), savings };
 }

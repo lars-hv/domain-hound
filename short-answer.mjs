@@ -1,5 +1,6 @@
 import { domainTier, rankedAlternatives, selectionReason, whoElse } from './name-context.mjs';
 import { canRecommend, normalizeName, preferUnlocked, qualityRank } from './clis/domain-check/name-search.mjs';
+import { priceDayIso } from './clis/domain-check/prices.mjs';
 import { md } from './display.mjs';
 import { fitsBudget, preferenceScore, usMarket } from './host-context.mjs';
 import { buyLink, referralDisclosure } from './referrals.mjs';
@@ -26,6 +27,10 @@ function table(header, rows) {
   return [line(header), '|' + header.map(() => '---').join('|') + '|', ...rows.map(row => line(row.map(value => value ?? empty)))].join('\n');
 }
 
+function pricedTable(header, rows) {
+  return rows.some(row => row.at(-1)) ? table([...header, 'Price date'], rows) : table(header, rows.map(row => row.slice(0, -1)));
+}
+
 // Upfront payment, renewal and shop. A multi-year minimum term says so in both price cells. Shop conditions such as a
 // required DNS provider stay on the results page.
 export function priceCells(offer) {
@@ -34,7 +39,7 @@ export function priceCells(offer) {
   const renew = term > 1 ? offer?.renewalPaymentUsd : offer?.renewalUsd;
   if (!Number.isFinite(now) || !Number.isFinite(renew) || !offer.shop) return null;
   return [usd(now) + (term > 1 ? ' for ' + term + ' yrs' : ''), usd(renew / term) + (term > 1 ? ' (' + term + '-yr term)' : ''),
-    cell(offer.shop)];
+    cell(offer.shop), priceDayIso(offer.checkedAt) ?? ''];
 }
 
 function rowOffer(row, pick) {
@@ -207,7 +212,7 @@ export function shortDomainParts(check, { link, purchase = false, market, eligib
   const { us } = sources(check);
   const others = ranked ? whoElseLine(whoElse(context, { hasAdvice: true, idea })) : '';
   const buy = primary && pick?.domain === primary.domain ? paidRecommendation(pick, tableRows) : null;
-  const priced = tableRows.length ? table(domainHeader, tableRows)
+  const priced = tableRows.length ? pricedTable(domainHeader, tableRows)
     + (buy ? '\n\nBuy: [' + cell(buy.domain) + ' at ' + cell(buy.shop) + '](' + buy.url + '). ' + referralDisclosure : '') : '';
   const takenExact = hit?.status === 'taken' && !owned.has(exact);
   const alternative = takenExact && primary && tableRows.some(row => row[1] === cell(primary.domain) && row[2] === 'available')
@@ -244,7 +249,7 @@ export function shortBatchAnswer(checks, { link, market } = {}) {
     return [];
   });
   const body = [
-    rows.length ? table(['Name', 'Domain', 'Status', 'Now', 'Then/yr', 'Where'], rows) : '',
+    rows.length ? pricedTable(['Name', 'Domain', 'Status', 'Now', 'Then/yr', 'Where'], rows) : '',
     taken.size ? 'Taken: ' + [...taken].join(', ') : '',
     yours.size ? 'Yours: ' + [...yours].join(', ') : '',
     other.join(', '),
@@ -307,7 +312,8 @@ export function shortIdeaAnswer(checks, { link, generated = false, market } = {}
     const prices = found ? rowOffer(found.row, found.pick) : null;
     const domain = found ? cell(found.row.domain)
       : check.domains.length && check.domains.every(row => row.status === 'taken') ? 'all taken' : empty;
-    return [cell(check.query.name), shortWhy(check.why), domain, found?.row.status === 'owned' ? 'Already yours' : prices ? prices[0] + ' / ' + prices[1] : empty];
+    return [cell(check.query.name), shortWhy(check.why), domain,
+      found?.row.status === 'owned' ? 'Already yours' : prices ? prices[0] + ' / ' + prices[1] : empty, prices?.[3] ?? ''];
   });
   if (!rows.length) return link || 'Try another naming direction.';
   const warnings = shown.map(check => headsUp(sources(check).us, market)
@@ -315,5 +321,5 @@ export function shortIdeaAnswer(checks, { link, generated = false, market } = {}
   const checked = shown.map(check => ({ name: cell(check.query.name), checks: nameChecks(check) }))
     .filter(row => row.checks !== empty);
   const notes = [...warnings, checked.length ? checked.slice(0, 3).map(row => row.name + ' · ' + row.checks).join(' · ') : ''];
-  return answer(table(['Name', 'Why', 'Domain', 'Now/Then'], rows), notes, link);
+  return answer(pricedTable(['Name', 'Why', 'Domain', 'Now/Then'], rows), notes, link);
 }

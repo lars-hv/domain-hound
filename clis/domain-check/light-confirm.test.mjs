@@ -221,7 +221,7 @@ test('with DOMAIN_HOUND_SHOP_QUOTES=top4 the check confirms the top pick and up 
   const { display } = JSON.parse(checkText(result));
   assert.match(display, /^- quietfern\.com \$9\.48\/\$10\.68 ✓ confirmed at Spaceship 12:04 UTC$/m);
   // The renewal jump is said on the price line itself, with both figures.
-  assert.match(display, /^- quietfern\.co \$3\.11, then \$31\.05\/yr, 10x jump \(list price\)$/m);
+  assert.match(display, /^- quietfern\.co \$3\.11, then \$31\.05\/yr, 10x jump \(list price from 2026-11-24\)$/m);
   assert.match(display, /^Pick: quietfern\.com\nCheapest now: quietfern\.app$/m);
   assert.doesNotMatch(display, /^Best value:/m);
   assert.match(display, /^Confirmed at Spaceship 12:04 UTC: \[quietfern\.com\]/m);

@@ -261,8 +261,8 @@ test('triages live rivals, live trademarks and clear names with a low-price regi
   assert.equal(rival.bestValue, 'me');
   // The pick is the best quality within $60 over 3 years: .dev ($40). .co renews at $30 ($64) and .ai is never the default.
   assert.deepEqual(report.top[0], { name: 'DappleBear', verdict: 'No conflict found', reason: clear.reason,
-    domain: 'dapplebear.dev', ending: 'dev', now: 8, renew: 16, term: 1,
-    bestValue: { domain: 'dapplebear.me', now: 9, renew: 15, term: 1, y3: 39 } });
+    domain: 'dapplebear.dev', ending: 'dev', now: 8, renew: 16, term: 1, priceAt: '2026-11-24',
+    bestValue: { domain: 'dapplebear.me', now: 9, renew: 15, term: 1, y3: 39, priceAt: '2026-11-24' } });
   // Best value is always named, also when it is the cheapest ending itself.
   for (const [endings, value] of [[['co', 'si'], 'co'], [['dev', 'me'], 'me']]) {
     const single = await triageNames(['DappleBear'], { ...options, endings });
@@ -412,8 +412,8 @@ test('triages live rivals, live trademarks and clear names with a low-price regi
 
   const compact = await triageNames(['Domain Sparrow', 'Cloud Otter', 'DappleBear'], { ...options, compact: true });
   assert.deepEqual(Object.keys(compact), ['top', 'names', 'prices', 'sources', 'eligibility', 'handles']);
-  assert.deepEqual(compact.prices.co, { now: 4, renew: 30, jump: true, shop: 'Dynadot' });
-  assert.deepEqual(compact.prices.ai, { now: 160, renew: 170, term: 2, shop: 'Dynadot' });
+  assert.deepEqual(compact.prices.co, { now: 4, renew: 30, jump: true, shop: 'Dynadot', priceAt: '2026-11-24' });
+  assert.deepEqual(compact.prices.ai, { now: 160, renew: 170, term: 2, shop: 'Dynadot', priceAt: '2026-11-24' });
   const [compactRival, compactBrand, compactClear] = compact.names;
   assert.equal(compactClear.name, 'DappleBear');
   assert.equal(compactClear.verdict, clear.verdict);

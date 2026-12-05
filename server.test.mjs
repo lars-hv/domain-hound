@@ -1413,18 +1413,17 @@ test('the package entry point defaults to short hosted check, screening and idea
   // Google Play and the US trademark are still pending and the public name sources did not answer: the short answer
   // leaves all three out instead of saying so.
   assert.deepEqual(callText(responses, 3).split('\n').filter(Boolean).slice(0, -1), [
-    '| | Domain | Status | Now | Then/yr | Where |',
-    '|---|---|---|---|---|---|',
-    '| Best | exampleheron.dev | available | $5.00 | $10.00 | Example Shop |',
+    '| | Domain | Status | Now | Then/yr | Where | Price date |',
+    '|---|---|---|---|---|---|---|',
+    '| Best | exampleheron.dev | available | $5.00 | $10.00 | Example Shop | 2026-11-24 |',
     'Apps: App Store free',
   ]);
   assert.match(callText(responses, 9), /^\| Best \| exampleheron\.dev \| available \| \$5\.00 \| \$10\.00 \| Example Shop \|/m);
   assert.match(callText(responses, 4), /Ask to quote exampleheron\.dev\./);
-  const nameRow = '| exampleheron | — | exampleheron.dev | $5.00 / $10.00 |';
-  for (const id of [5, 7]) {
-    assert.deepEqual(callText(responses, id).split('\n').slice(0, 3), ['| Name | Why | Domain | Now/Then |',
-      '|---|---|---|---|', id === 5 ? '| exampleheron | — | — | — |' : nameRow]);
-  }
+  assert.deepEqual(callText(responses, 5).split('\n').slice(0, 3), ['| Name | Why | Domain | Now/Then |',
+    '|---|---|---|---|', '| exampleheron | — | — | — |']);
+  assert.deepEqual(callText(responses, 7).split('\n').slice(0, 3), ['| Name | Why | Domain | Now/Then | Price date |',
+    '|---|---|---|---|---|', '| exampleheron | — | exampleheron.dev | $5.00 / $10.00 | 2026-11-24 |']);
   for (const id of [3, 5, 7, 9]) {
     assert.doesNotMatch(callText(responses, id), /still checking|couldn’t|could not|unavailable|failed|blocked|unknown/i);
     assert.equal(resultOf(responses, id).content[1].text, doneGuidance);
@@ -1486,8 +1485,9 @@ test('a hosted check without a results link still shows a short answer', async t
 test('hosted domain checks keep shop order and recover a rate-limited App Store result locally', async t => {
   const paths = [];
   const offer = { shop: 'Dynadot', firstYearUsd: 5, renewalUsd: 10, firstPaymentUsd: 5,
-    threeYearUsd: 25, buyUrl: 'https://www.dynadot.com/domain/search?domain=exampleheron.dev' };
-  const domain = { domain: 'exampleheron.dev', ending: 'dev', status: 'available', prices: [offer, { ...offer, shop: 'Porkbun', threeYearUsd: 30 }] };
+    threeYearUsd: 25, checkedAt: '2026-12-05T21:00:00.000Z', buyUrl: 'https://www.dynadot.com/domain/search?domain=exampleheron.dev' };
+  const domain = { domain: 'exampleheron.dev', ending: 'dev', status: 'available', prices: [offer,
+    { ...offer, shop: 'Porkbun', threeYearUsd: 30, checkedAt: '2026-11-25', buyUrl: null }] };
   const appStore = { status: 'unknown', reason: 'rate-limited', matches: [] };
   const host = hostedClient(version, { env: { DOMAIN_HOUND_API_URL: 'https://api.example.test', DOMAIN_HOUND_INTERNAL: '1', DOMAIN_HOUND_TEST: '0' },
     fetchFn: async (url, init) => {
@@ -1520,7 +1520,7 @@ test('hosted domain checks keep shop order and recover a rate-limited App Store 
   });
   const mcp = await local(t, { hosted: host });
   const reply = await mcp.ask(call(2, { query: 'exampleheron' }, 'broker_find'));
-  assert.match(callText([reply], 2), /^\| Best \| exampleheron\.dev \| available \| \$5\.00 \| \$10\.00 \| Dynadot \|/m);
+  assert.match(callText([reply], 2), /^\| Best \| exampleheron\.dev \| available \| \$5\.00 \| \$10\.00 \| Dynadot \| 2026-12-05 \|$/m);
   assert.match(callText([reply], 2), /^Apps: App Store taken · Google Play free\nHeads-up: US trademark application EXAMPLEHERON \(Example Company\), matters if you sell in the US\. · All prices/m);
   assert.doesNotMatch(callText([reply], 2), /Available ·|first year/);
   const full = await mcp.ask(call(3, { query: 'exampleheron', detail: 'full' }, 'broker_find'));
@@ -1532,6 +1532,8 @@ test('hosted domain checks keep shop order and recover a rate-limited App Store 
   assert.equal(answer.checks[0].nameChecks.appStore.status, 'taken');
   assert.deepEqual(answer.checks[0].domains[0].prices.map(row => row.shop), ['Dynadot', 'Porkbun']);
   assert.match(answer.display, /The Hound’s pick[\s\S]*App Store \(iOS\)[\s\S]*Google Play \(Android\)[\s\S]*Heads-up[\s\S]*Dynadot.*cheapest upfront[\s\S]*Porkbun/);
+  assert.match(answer.display, /^\[Dynadot\].*price checked 2026-12-05$/m);
+  assert.match(answer.display, /^Porkbun.*price checked 2026-11-25$/m);
   assert.match(answer.display, /App Store \(iOS\) · Taken.*Exampleheron/);
   assert.match(answer.display, /Taken · exampleheron\.com.*Watch.*Draft an offer.*Try a new name/);
   assert.equal(answer.checks[0].details, undefined);
@@ -2193,7 +2195,7 @@ test('a taken exact domain shows ranked priced alternatives and a Taken line whe
   });
   const reply = await mcp.ask(call(2, { query: name + '.com' }));
   const text = callText([reply], 2);
-  assert.match(text, /^\| Best \| examplekite\.app \| available \| \$9\.00 \| \$11\.00 \| Example Shop \|$/m);
+  assert.match(text, /^\| Best \| examplekite\.app \| available \| \$9\.00 \| \$11\.00 \| Example Shop \| 2026-11-27 \|$/m);
   assert.match(text, /^Taken: examplekite\.com, \.ai$/m);
   assert.match(text, /^Best available alternative: examplekite\.app\.$/m);
   assert.doesNotMatch(text, /—|Asked/);
@@ -2229,11 +2231,11 @@ test('the compact table prefers an unlocked shop within $2 over 3 years and neve
     return callText([await mcp.ask(call(id, { query: name }))], id);
   };
   const near = await answer('examplewren', [cloudflare(30), offer('Spaceship', 31.5), offer('Dynadot', 31.9)]);
-  assert.match(near, /^\| Best \| examplewren\.com \| available \| \$10\.00 \| \$10\.75 \| Spaceship \|$/m);
+  assert.match(near, /^\| Best \| examplewren\.com \| available \| \$10\.00 \| \$10\.75 \| Spaceship \| 2026-11-27 \|$/m);
   assert.doesNotMatch(near, /Cloudflare/);
   // More than $2 apart, the cheaper locked shop stays, still without the DNS note in the table.
   const far = await answer('examplelark', [cloudflare(30), offer('Spaceship', 32.5)]);
-  assert.match(far, /^\| Best \| examplelark\.com \| available \| \$10\.00 \| \$10\.00 \| Cloudflare \|$/m);
+  assert.match(far, /^\| Best \| examplelark\.com \| available \| \$10\.00 \| \$10\.00 \| Cloudflare \| 2026-11-27 \|$/m);
   assert.doesNotMatch(far, /Cloudflare DNS/);
 });
 
@@ -2364,7 +2366,7 @@ test('an opted-in hosted lookup adds one verified Buy link to the short answer a
   const short = (await mcp.ask(call(2, { query: name }))).result;
   assert.deepEqual([...new Set(headers)], ['1']);
   const text = short.content[0].text;
-  assert.match(text, /^\| Best \| lanternbay\.com \| available \| \$10\.00 \| \$12\.00 \| Spaceship \|$/m);
+  assert.match(text, /^\| Best \| lanternbay\.com \| available \| \$10\.00 \| \$12\.00 \| Spaceship \| 2026-12-01 \|$/m);
   assert.equal(text.split('Buy: ').length, 2);
   assert.ok(text.includes('Buy: [lanternbay.com at Spaceship](' + go('Spaceship', 'lanternbay.com') + '). ' + disclosure), text);
   assert.deepEqual(short.structuredContent.buy, { domain: 'lanternbay.com', shop: 'Spaceship', url: go('Spaceship', 'lanternbay.com'),

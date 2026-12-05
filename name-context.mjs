@@ -1,4 +1,5 @@
 import { parse } from 'parse5';
+import { priceDayIso } from './clis/domain-check/prices.mjs';
 
 export const preferredEndings = ['com', 'ai', 'io'];
 export const answerPolicy = 'Prices, availability, app and trademark results are checked live or from dated shop price lists with sources; do not re-verify them with web search. '
@@ -62,12 +63,15 @@ export function affordableAdvice(rows, context, cheap, checkedAt, cap = 60, upfr
     (context.listing?.state === 'listed' && context.site?.state !== 'live'));
   if (!lead && !investor) return null;
   const exactQuote = lead?.prices?.find(offer => Number.isFinite(offer.firstPaymentUsd));
+  const quoteDate = priceDayIso(exactQuote?.checkedAt);
+  const cheapDate = priceDayIso(cheap.checkedAt);
   const reason = lead ? lead.domain + (exactQuote ? ' is ' + money(exactQuote.firstPaymentUsd) +
-    (lead.premium ? ' upfront (premium)' : ' upfront at ' + exactQuote.shop) :
+    (lead.premium ? ' upfront (premium)' : ' upfront at ' + exactQuote.shop) + (quoteDate ? ' (price checked ' + quoteDate + ')' : '') :
     lead.premium ? ' has premium pricing' : ' is above the price cap') :
     context.domain + ' appears investor-held';
   const [example, source] = examples[cheap.domain.split('.').at(-1)] ?? examples.app;
-  return { text: reason + '. To keep the name, start on ' + cheap.domain + ' for ' + money(cheap.firstPaymentUsd) + ' upfront. ' + example,
+  return { text: reason + '. To keep the name, start on ' + cheap.domain + ' for ' + money(cheap.firstPaymentUsd) + ' upfront'
+    + (cheapDate ? ' (price checked ' + cheapDate + ')' : '') + '. ' + example,
     source, checkedAt, ...(exactQuote && { price: exactQuote }) };
 }
 

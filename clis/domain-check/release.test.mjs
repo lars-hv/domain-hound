@@ -255,13 +255,13 @@ test('an exact .com adds one list-price line for the other endings and a benchma
   assert.deepEqual(asked, ['lanternbay.com']);
   assert.deepEqual(result.names[0], { name: 'lanternbay.com', taken: ['com'] });
   assert.deepEqual(Object.keys(result.otherEndings), ['ai', 'io', 'dev', 'app', 'co', 'so', 'sh', 'tech']);
-  assert.deepEqual(result.otherEndings.ai, { now: 159.96, renew: 159.96, y3: 319.92, term: 2, shop: 'Dynadot' });
+  assert.deepEqual(result.otherEndings.ai, { now: 159.96, renew: 159.96, y3: 319.92, term: 2, shop: 'Dynadot', priceAt: day });
   const display = displayOf(result);
   assert.match(display, /^\*\*lanternbay\.com is taken\. This check leaves checkout to you\.\*\*/);
   assert.match(display, new RegExp('^Standard \\.com list price \\(benchmark from ' + day + ', USD ex\\. VAT\\): \\$9\\.48/\\$10\\.68\\.$', 'm'));
   const other = display.split('\n').filter(line => line.startsWith('Other endings'));
   assert.equal(other.length, 1);
-  assert.match(other[0], /^Other endings \(list prices, availability not checked\): \.ai \$159\.96\/\$159\.96 2y · .*\.co \$3\.11, then \$31\.05\/yr, 10x jump/);
+  assert.match(other[0], /^Other endings \(list prices, availability not checked\): \.ai \$159\.96\/\$159\.96 2y \(list price from 2026-11-24\) · .*\.co \$3\.11, then \$31\.05\/yr, 10x jump/);
   assert.doesNotMatch(other[0], /\.no /);
   const eligible = await agentResult('lanternbay.com', { ...options, eligible: ['no'] });
   assert.ok(eligible.otherEndings.no);
