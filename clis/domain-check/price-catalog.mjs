@@ -260,20 +260,23 @@ async function loadGandiPrice(tld, fetcher) {
 const porkbunPricing = 'https://api.porkbun.com/api/json/v3/pricing/get';
 const dynadotPricing = 'https://www.dynadot.com/domain/prices?currency=USD';
 
+export function porkbunPrices(catalog) {
+  if (catalog?.status !== 'SUCCESS' || !catalog.pricing) throw new Error('Porkbun catalog unavailable');
+  return Object.fromEntries(supportedEndings.flatMap(tld => {
+    const row = catalog.pricing[tld];
+    const price = { shop: 'Porkbun', firstYear: catalogPrice(row?.registration),
+      renewal: catalogPrice(row?.renewal), transfer: catalogPrice(row?.transfer) };
+    return validPrice(price, 'Porkbun') ? [[tld, price]] : [];
+  }));
+}
+
 export async function loadPorkbunPrices(fetcher = globalThis.fetch) {
   const controller = new AbortController();
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), 12_000);
   async function load(options) {
     const response = await fetcher(porkbunPricing, { ...options, signal });
-    const catalog = response.ok ? await response.json() : null;
-    if (catalog?.status !== 'SUCCESS' || !catalog.pricing) throw new Error('Porkbun catalog unavailable');
-    return Object.fromEntries(supportedEndings.flatMap(tld => {
-      const row = catalog.pricing[tld];
-      const price = { shop: 'Porkbun', firstYear: catalogPrice(row?.registration),
-        renewal: catalogPrice(row?.renewal), transfer: catalogPrice(row?.transfer) };
-      return validPrice(price, 'Porkbun') ? [[tld, price]] : [];
-    }));
+    return porkbunPrices(response.ok ? await response.json() : null);
   }
   try {
     return await Promise.any([

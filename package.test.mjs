@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { capabilityArgs, capabilityDir } from './packaged.mjs';
 import { buildPackage, inlinedFiles } from './scripts/build.mjs';
+import { refreshSnapshot } from './scripts/snapshot-prices.mjs';
+import { validCatalog } from './clis/domain-check/price-catalog.mjs';
 
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('./', import.meta.url));
@@ -100,6 +102,41 @@ test('every file the code reads at run time is inlined, and no bundled module re
 test('the source checkout runs the capability from its own folder', () => {
   assert.equal(capabilityDir, join(root, 'clis/domain-check/'));
   assert.deepEqual(capabilityArgs(['--refresh-prices']), [join(root, 'clis/domain-check/index.mjs'), '--refresh-prices']);
+});
+
+test('snapshot refresh keeps blocked or incomplete shops and stops a multi-page shop on its first error', async () => {
+  const current = JSON.parse(await readFile(join(root, 'clis/domain-check/price-snapshot.json'), 'utf8'));
+  const checkedAt = '2026-12-06T10:00:00.000Z';
+  const row = { shop: 'Gandi', firstYear: 12, renewal: 18 };
+  current.catalogs.gandi = { checkedAt: '2026-11-20T00:00:00.000Z', prices: { com: row, io: row, dev: row } };
+  const pricing = Object.fromEntries(Object.entries(current.catalogs.porkbun.prices).map(([ending, price]) => [ending, {
+    registration: ending === 'com' ? 10 : price.firstYear, renewal: price.renewal, transfer: price.transfer,
+  }]));
+  const calls = [], gandiSteps = [];
+  const snapshot = await refreshSnapshot(current, {
+    now: () => new Date(checkedAt), log: () => {}, pause: async ms => { gandiSteps.push(ms); },
+    fetcher: async (url, options) => {
+      assert.equal(options.redirect, 'manual');
+      const { hostname, pathname } = new URL(url);
+      calls.push(hostname);
+      if (hostname === 'api.porkbun.com') return Response.json({ status: 'SUCCESS', pricing });
+      if (hostname === 'www.spaceship.com') return new Response(null, { status: 403 });
+      if (hostname === 'www.dynadot.com') return new Response('<title>Just a moment...</title>');
+      if (hostname === 'pricing.registrar.cloudflare.com') return new Response('<table></table>');
+      gandiSteps.push(pathname);
+      if (!pathname.endsWith('/com')) return new Response(null, { status: 429 });
+      return new Response('<script type="application/ld+json">' + JSON.stringify({ offers: ['create', 'renew'].map((sku, index) =>
+        ({ sku: 'com_' + sku, price: 14 + index, priceCurrency: 'USD', availability: 'https://schema.org/InStock' })) }) + '</script>');
+    },
+  });
+  assert.ok(validCatalog(snapshot));
+  assert.equal(snapshot.checkedAt, checkedAt);
+  assert.equal(snapshot.catalogs.porkbun.checkedAt, checkedAt);
+  assert.equal(snapshot.catalogs.porkbun.prices.com.firstYear, 10);
+  for (const id of ['spaceship', 'dynadot', 'cloudflare', 'gandi']) assert.deepEqual(snapshot.catalogs[id], current.catalogs[id]);
+  assert.deepEqual(calls.sort(), ['api.porkbun.com', 'pricing.registrar.cloudflare.com', 'www.dynadot.com',
+    'www.gandi.net', 'www.gandi.net', 'www.spaceship.com']);
+  assert.deepEqual(gandiSteps, ['/en/domain/tld/com', 8000, '/en/domain/tld/io']);
 });
 
 test('the package installs nothing and the smoke keeps its hard cold-start ceilings', async () => {

@@ -1,21 +1,135 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { userCacheDir } from '../clis/domain-check/cache.mjs';
-import { listedPrices, snapshotShops, targetEndings, validCatalog } from '../clis/domain-check/price-catalog.mjs';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { parse } from 'parse5';
+import { dynadotPrices, gandiPrice, listedPrices, porkbunPrices, priceEvidenceUrl, spaceshipPrice,
+  supportedEndings, targetEndings, validCatalog } from '../clis/domain-check/price-catalog.mjs';
+import { catalogPrice } from '../clis/domain-check/prices.mjs';
 
-// Copies the local first-party list price cache into the package as the dated snapshot for fresh installs.
-// It reads only prices.json; no other cache file is ever bundled. Snapshot-only registrars (Cloudflare's checked
-// official table) are never in the cache, so their dated section is carried over from the current snapshot unchanged.
-const source = join(userCacheDir(), 'prices.json');
-const target = fileURLToPath(new URL('../clis/domain-check/price-snapshot.json', import.meta.url));
-const catalog = JSON.parse(await readFile(source, 'utf8'));
-if (!validCatalog(catalog)) throw new Error('The cached price catalog is not valid.');
-const missing = targetEndings.filter(tld => !listedPrices(catalog, tld).length);
-if (missing.length) throw new Error('The cached price catalog has no price for .' + missing.join(', .'));
-const current = JSON.parse(await readFile(target, 'utf8'));
-const kept = Object.fromEntries(snapshotShops.filter(id => current.catalogs?.[id]).map(id => [id, current.catalogs[id]]));
-const catalogs = catalog.catalogs ? { ...catalog.catalogs, ...kept } : null;
-await writeFile(target, JSON.stringify({ checkedAt: catalog.checkedAt,
-  ...(catalogs ? { catalogs } : { prices: catalog.prices }) }, null, 2) + '\n');
-console.log('Snapshot from ' + catalog.checkedAt.slice(0, 10) + ' written for ' + targetEndings.length + ' endings.');
+const target = new URL('../clis/domain-check/price-snapshot.json', import.meta.url);
+// The package leaves .inc to the hosted checker because local prices are capped at $500.
+const requiredEndings = targetEndings.filter(ending => ending !== 'inc');
+
+function* elements(root) {
+  for (const node of root.childNodes ?? []) {
+    yield node;
+    yield* elements(node);
+  }
+}
+
+const zid = node => node.attrs?.find(attr => attr.name === 'data-zid')?.value;
+const bodyText = node => (node?.childNodes ?? []).map(child => child.value ?? bodyText(child)).join(' ');
+
+function spaceshipPrices(html) {
+  const prices = {};
+  for (const row of elements(parse(html))) {
+    if (zid(row) !== 'instantSearchPricingCatalogRow') continue;
+    const cells = [...elements(row)];
+    const cell = name => bodyText(cells.find(node => zid(node) === name)).trim();
+    const ending = cell('instantSearchPricingCatalogTld').replace(/^\./, '');
+    if (!supportedEndings.includes(ending)) continue;
+    const price = spaceshipPrice({ register: cell('instantSearchTldPriceRegister'),
+      renew: cell('instantSearchTldPriceRenew'), transfer: cell('instantSearchTldPriceTransfer') });
+    if (price) prices[ending] = price;
+  }
+  return prices;
+}
+
+function cloudflarePrices(html) {
+  const prices = {};
+  for (const table of elements(parse(html))) {
+    if (table.tagName !== 'table') continue;
+    const rows = [...elements(table)].filter(node => node.tagName === 'tr');
+    const headers = rows[0]?.childNodes.filter(node => node.tagName === 'th').map(node => bodyText(node).toLowerCase());
+    const tld = headers?.findIndex(text => /\btld\b|extension/.test(text));
+    const registration = headers?.findIndex(text => /regist/.test(text));
+    const renew = headers?.findIndex(text => /renew/.test(text));
+    const move = headers?.findIndex(text => /transfer/.test(text));
+    if (!(tld >= 0 && registration >= 0 && renew >= 0)) continue;
+    for (const row of rows.slice(1)) {
+      const cells = row.childNodes.filter(node => node.tagName === 'td').map(node => bodyText(node).trim());
+      const ending = cells[tld]?.replace(/^\./, '').toLowerCase();
+      if (!supportedEndings.includes(ending)) continue;
+      const firstYear = catalogPrice(cells[registration]);
+      const renewal = catalogPrice(cells[renew]);
+      if (firstYear && renewal) prices[ending] = { shop: 'Cloudflare', firstYear, renewal, transfer: catalogPrice(cells[move]) };
+    }
+  }
+  return prices;
+}
+
+const sources = {
+  spaceship: read => read(priceEvidenceUrl('Spaceship'), spaceshipPrices),
+  porkbun: read => read('https://api.porkbun.com/api/json/v3/pricing/get', body => porkbunPrices(JSON.parse(body)),
+    { Accept: 'application/json' }),
+  dynadot: read => read(priceEvidenceUrl('Dynadot'), dynadotPrices, { 'Accept-Language': 'en-US', Cookie: 'currency=USD' }),
+  cloudflare: read => read(priceEvidenceUrl('Cloudflare'), cloudflarePrices),
+};
+
+export async function refreshSnapshot(current, { fetcher = globalThis.fetch, now = () => new Date(), pause = delay,
+  log = console.log } = {}) {
+  if (!validCatalog(current) || !current.catalogs) throw new Error('The bundled price catalog is not valid.');
+  const catalogs = { ...current.catalogs };
+  const refreshed = [];
+  async function refresh(id, load) {
+    let requests = 0;
+    async function read(url, parsePrices, headers) {
+      // Loads are sequential. Wait after a completed request before starting another at this shop.
+      if (requests) await pause(8000);
+      requests++;
+      const response = await fetcher(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) throw new Error('HTTP ' + response.status + ' ' + response.statusText);
+      const body = await response.text();
+      if (response.headers.get('cf-mitigated') === 'challenge' ||
+          /<title>\s*(?:just a moment|attention required|access denied|captcha|sign in)\b/i.test(body)) {
+        throw new Error('challenge or sign-in page');
+      }
+      return parsePrices(body);
+    }
+    try {
+      const prices = await load(read);
+      const source = { checkedAt: now().toISOString(), prices };
+      if (!validCatalog({ checkedAt: source.checkedAt, catalogs: { [id]: source } }) ||
+          Object.keys(current.catalogs[id]?.prices ?? {}).some(ending => !Object.hasOwn(prices, ending))) {
+        throw new Error('incomplete or invalid list prices');
+      }
+      catalogs[id] = source;
+      refreshed.push(id);
+      log(`${id}: ${requests} request(s), refreshed ${Object.keys(prices).length} rows`);
+    } catch (error) {
+      log(`${id}: ${requests} request(s), kept prior rows (${error.message})`);
+    }
+  }
+  await Promise.all(Object.entries(sources).map(([id, load]) => refresh(id, load)));
+  const gaps = requiredEndings.filter(ending => !listedPrices({ catalogs }, ending).length);
+  const gandiEndings = [...new Set([...Object.keys(current.catalogs.gandi?.prices ?? {}), ...gaps])];
+  if (gandiEndings.length) {
+    await refresh('gandi', async read => {
+      const prices = {};
+      for (const ending of gandiEndings) {
+        const row = await read(priceEvidenceUrl('Gandi', ending), html => gandiPrice(html, ending));
+        if (!row) throw new Error('invalid .' + ending + ' list price');
+        prices[ending] = row;
+      }
+      return prices;
+    });
+  } else {
+    log('gandi: 0 requests, no coverage gaps');
+  }
+  if (!refreshed.length) throw new Error('No first-party price lists could be refreshed.');
+  const checkedAt = refreshed.map(id => catalogs[id].checkedAt).sort().at(-1);
+  const snapshot = { checkedAt, catalogs };
+  const missing = requiredEndings.filter(ending => !listedPrices(snapshot, ending).length);
+  if (missing.length) throw new Error('The price snapshot has no price for .' + missing.join(', .'));
+  return snapshot;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const current = JSON.parse(await readFile(target, 'utf8'));
+  const snapshot = await refreshSnapshot(current);
+  const temporary = new URL(target.href + '.' + randomUUID() + '.tmp');
+  await writeFile(temporary, JSON.stringify(snapshot, null, 2) + '\n');
+  await rename(temporary, target);
+  console.log('Snapshot from ' + snapshot.checkedAt + ' written for ' + requiredEndings.length + ' default endings.');
+}
