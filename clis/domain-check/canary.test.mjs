@@ -162,3 +162,25 @@ test('the canary workflow runs daily at 06:17 UTC and on demand, and opens or up
   assert.match(workflow, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   assert.doesNotMatch(workflow, /secrets\./);
 });
+
+test('a stale Namecheap offer does not beat a recent alternative from the price feed', async () => {
+  const { listQuote } = await import('./name-search.mjs');
+  const now = new Date('2026-12-06T21:00:00.000Z');
+  const row = { domain: 'paperheron.app', tld: 'app' };
+  const catalog = { hostedRows: new Map([['app', [
+    { id: 'namecheap', shop: 'Namecheap', firstYear: 7.68, renewal: 21.18, checkedAt: '2026-11-26T08:14:28.535Z' },
+    { id: 'spaceship', shop: 'Spaceship', firstYear: 8.48, renewal: 14.69, checkedAt: '2026-12-03T21:00:00.000Z' },
+  ]]]) };
+  assert.equal(listQuote(catalog, row, now).shop, 'Spaceship');
+  assert.equal(listQuote(catalog, row, new Date(+now + 1)).shop, 'Namecheap');
+  assert.equal(datedListPrices(catalog, 'app', now).length, 2, 'the stale offer remains visible');
+});
+
+test('the bundled completed checkout keeps precedence over a same-day page price in a feed', () => {
+  const regular = { id: 'spaceship', shop: 'Spaceship', firstYear: 12.62, renewal: 12.62,
+    checkedAt: '2026-12-06T21:36:42.138Z' };
+  const now = new Date('2026-12-07T21:00:00.000Z');
+  const rows = row => datedListPrices({ hostedRows: new Map([['dev', [row]]]) }, 'dev', now);
+  assert.equal(rows(regular)[0].firstYear, 8.48);
+  assert.equal(rows({ ...regular, checkedAt: '2026-12-07T07:00:00.000Z' })[0].firstYear, 12.62);
+});

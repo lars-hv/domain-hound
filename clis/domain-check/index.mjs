@@ -10,7 +10,7 @@ import { appStoreSearchLink, googleSearchLink, nameCheckLines, playSearchLink } 
 import { applyLiveSite, asciiDomain, domainEnding, canRecommend, choosePick, defaultEndings, eligibilityNotes, listQuote, lowestUpfront, mergeQuote, nameCandidates, normalizeName, pickName,
   premiumRisk, rankName, registrationStatus, searchCandidates, searchName, termCosts, unicodeName, validEligibility, validEndings,
   withPremiumRisk, withoutListPrice } from './name-search.mjs';
-import { bundledCatalog, catalogOffers, datedListPrices, getNameCatalog, isListPriceUsable, refreshHostedPrices, refreshPrices } from './price-catalog.mjs';
+import { bundledCatalog, catalogOffers, competitivePrices, datedListPrices, getNameCatalog, isListPriceUsable, refreshHostedPrices, refreshPrices } from './price-catalog.mjs';
 import { lookupRegistrations } from './registry.mjs';
 import { namingRecipe, purchaseLine } from './naming-method.mjs';
 import { progressReporter } from './progress.mjs';
@@ -255,7 +255,7 @@ export async function checkDomain(input, {
     for (const row of offers) row.label ??= row.firstYear == null ? null : 'list price';
   }
   // Data-only shops stay in offers as evidence but are never the pick or the cheapest link.
-  const picks = offers.filter(row => !row.dataOnly);
+  const picks = competitivePrices(offers, now).filter(row => !row.dataOnly);
   const best = picks.find(row => rankedFirstYear(row) != null) ?? null;
   const today = lowestUpfront(picks.map(row => {
     const { firstPayment: now, renewalPayment: renew } = termCosts(tld, rankedFirstYear(row), row.renewal);
