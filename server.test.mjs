@@ -1520,7 +1520,8 @@ test('hosted domain checks keep shop order and recover a rate-limited App Store 
   });
   const mcp = await local(t, { hosted: host });
   const reply = await mcp.ask(call(2, { query: 'exampleheron' }, 'broker_find'));
-  assert.match(callText([reply], 2), /^\| Best \| exampleheron\.dev \| available \| \$5\.00 \| \$10\.00 \| Dynadot \| 2026-12-05 \|$/m);
+  assert.ok(callText([reply], 2).includes('| Best | exampleheron.dev | available | $5.00 | $10.00 | '
+    + '[Dynadot](https://www.dynadot.com/domain/search?domain=exampleheron.dev) | 2026-12-05 |'));
   assert.match(callText([reply], 2), /^Apps: App Store taken · Google Play free\nHeads-up: US trademark application EXAMPLEHERON \(Example Company\), matters if you sell in the US\. · All prices/m);
   assert.doesNotMatch(callText([reply], 2), /Available ·|first year/);
   const full = await mcp.ask(call(3, { query: 'exampleheron', detail: 'full' }, 'broker_find'));
@@ -1818,7 +1819,7 @@ test('the package first call and saved page show both app stores before an exact
   assert.deepEqual(lines.slice(0, 6), [
     '| | Domain | Status | Now | Then/yr | Where |',
     '|---|---|---|---|---|---|',
-    '| Best | exampleheron.dev | available | $5.00 | $10.00 | Dynadot |',
+    '| Best | exampleheron.dev | available | $5.00 | $10.00 | [Dynadot](https://www.dynadot.com/domain/search?domain=exampleheron.dev) |',
     '',
     'Apps: App Store free · Google Play taken',
     lines.at(-1),
@@ -1826,7 +1827,7 @@ test('the package first call and saved page show both app stores before an exact
   assert.equal(lines.length, 6);
   assert.match(lines[5], /^Heads-up: US trademark EXAMPLEHERON \(Example Studio\), matters if you sell in the US\. · All prices, shops and handles:/);
   const early = await readFile(new URL(resultPage), 'utf8');
-  assert.match(early.split('<body>')[1], /Hound’s pick.*App Store \(iOS\).*Google Play \(Android\).*trademark-warning.*Example Studio.*Buy at Dynadot/s);
+  assert.match(early.split('<body>')[1], /Hound’s pick.*App Store \(iOS\).*Google Play \(Android\).*trademark-warning.*Example Studio.*class="action"[^>]+>Dynadot</s);
   finish(Response.json({ version: 1, appStore: { status: 'unknown', matches: [] }, googlePlay: { status: 'unknown' },
     trademarks: { us: { status: 'unknown', marks: [] } }, handles: [] }));
   await mcp.waitForPage(data => data?.hosted && !data.pending);
@@ -1875,7 +1876,8 @@ test('check_domains returns a client-recovered pick before name checks and rewri
   const first = await mcp.reply(2);
   const { resultPage, pending } = structured(first);
   assert.equal(pending, true);
-  assert.match(first.result.content[0].text, /^\| Best \| brightboard\.dev \| available \| \$5\.00 \| \$10\.00 \| Dynadot \|/m);
+  assert.ok(first.result.content[0].text.includes('| Best | brightboard.dev | available | $5.00 | $10.00 | '
+    + '[Dynadot](https://www.dynadot.com/domain/search?domain=brightboard.dev) |'));
   // Pending app and trademark checks are left out; the page shows them as they land.
   assert.doesNotMatch(first.result.content[0].text, /still checking|App Store|trademark/i);
   assert.ok(first.result.content[0].text.split('\n').length <= 7);
@@ -2345,7 +2347,7 @@ test('a host naming brief carries market, cap, ownership and preferences into a 
   assert.deepEqual(capped.result.structuredContent.picks.map(({ domain }) => domain), ['lanterngo.io']);
 });
 
-test('an opted-in hosted lookup adds one verified Buy link to the short answer and stays under 25 KB', async t => {
+test('hosted lookup links the registrar directly even when the old referral switch is set', async t => {
   const name = 'lanternbay';
   const disclosure = 'We may earn a referral. It never changes the order.';
   const go = (shop, domain) => 'https://domainhound-mcp.domainhound.workers.dev/go/' + shop.toLowerCase() + '?d=' + domain + '&s=npm';
@@ -2364,18 +2366,107 @@ test('an opted-in hosted lookup adds one verified Buy link to the short answer a
   } });
   const mcp = await local(t, { hosted: host });
   const short = (await mcp.ask(call(2, { query: name }))).result;
-  assert.deepEqual([...new Set(headers)], ['1']);
+  assert.deepEqual([...new Set(headers)], [null]);
   const text = short.content[0].text;
-  assert.match(text, /^\| Best \| lanternbay\.com \| available \| \$10\.00 \| \$12\.00 \| Spaceship \| 2026-12-01 \|$/m);
-  assert.equal(text.split('Buy: ').length, 2);
-  assert.ok(text.includes('Buy: [lanternbay.com at Spaceship](' + go('Spaceship', 'lanternbay.com') + '). ' + disclosure), text);
-  assert.deepEqual(short.structuredContent.buy, { domain: 'lanternbay.com', shop: 'Spaceship', url: go('Spaceship', 'lanternbay.com'),
-    paidLink: true, referralDisclosure: disclosure });
+  const direct = 'https://www.spaceship.com/domain-search/?query=lanternbay.com';
+  assert.ok(text.includes('| Best | lanternbay.com | available | $10.00 | $12.00 | [Spaceship](' + direct + ') | 2026-12-01 |'));
+  assert.doesNotMatch(JSON.stringify(short), /Buy:|\/go\/|referral|paidLink/);
   assert.ok(Buffer.byteLength(JSON.stringify(short)) < 25_000);
   const full = (await mcp.ask(call(3, { query: name, detail: 'full' }))).result;
-  assert.ok(full.content[0].text.includes('[Spaceship](' + go('Spaceship', 'lanternbay.com') + ')'));
-  assert.equal(full.content[0].text.split(disclosure).length, 2);
+  assert.ok(full.content[0].text.includes('[Spaceship](' + direct + ')'));
+  assert.doesNotMatch(JSON.stringify(full), /Buy:|\/go\/|referral|paidLink/);
   assert.ok(Buffer.byteLength(JSON.stringify(full)) < 25_000);
+});
+
+test('naming screens disliked examples and endings before checking, and ranks requested role names first', async t => {
+  const asked = [];
+  const mcp = await local(t, { context: {
+    batchDomains: async domains => {
+      asked.push(...domains);
+      return domains.map(domain => ({ domain, ending: domain.split('.')[1], status: 'available', prices: [{
+        shop: 'Dynadot', firstPaymentUsd: 9, renewalUsd: 10, threeYearUsd: 29, buyUrl: 'https://www.dynadot.com/domain/search?domain=' + domain,
+      }] }));
+    },
+    localChecks: async () => ({}),
+  } });
+  const result = await mcp.ask(call(2, { idea: 'Find supplies', candidates: ['Paper Lane', 'Spark Pilot', 'Supply Finder'],
+    likes: ['agent nouns like -finder'], dislikes: ['Avoid names such as Spark', 'Skip .app'] }, 'check_batch'));
+  assert.ok(asked.length);
+  assert.ok(!asked.some(domain => domain.includes('spark') || domain.endsWith('.app')));
+  assert.deepEqual(result.result.structuredContent.picks.map(pick => pick.name), ['Supply Finder', 'Paper Lane']);
+});
+
+test('hosted generation gets the original steering and both the initial and final names honor it', async t => {
+  const steering = { idea: 'Find supplies', likes: ['agent nouns like -finder'], dislikes: ['Avoid names such as Spark', 'Skip .app'] };
+  const entry = name => {
+    const label = name.toLowerCase().replaceAll(' ', '');
+    const domains = ['app', 'com'].map(ending => {
+      const domain = label + '.' + ending;
+      return { domain, ending, status: 'available', prices: [{ shop: 'Dynadot', firstPaymentUsd: 9, renewalUsd: 10,
+        threeYearUsd: 29, buyUrl: 'https://www.dynadot.com/domain/search?domain=' + domain }] };
+    });
+    return { name, domains, domain: { domain: domains[0].domain, ...domains[0].prices[0] } };
+  };
+  const names = ['Paper Lane', 'Spark Pilot', 'Supply Finder'].map(entry);
+  const seen = [];
+  let finish;
+  const finished = new Promise(resolve => { finish = resolve; });
+  const mcp = await local(t, { hosted: {
+    async generate(args) {
+      seen.push(args);
+      return { version: 2, stage: 'initial', names, details: { id: 'later' } };
+    },
+    async finishGeneration() { return finished; },
+  } });
+  const first = await mcp.ask(call(2, steering, 'domainhound_generate_names'));
+  assert.deepEqual(seen, [steering]);
+  const text = first.result.content[0].text;
+  assert.ok(text.indexOf('Supply Finder') >= 0 && text.indexOf('Supply Finder') < text.indexOf('Paper Lane'));
+  assert.doesNotMatch(text, /Spark|\.app/);
+  finish({ version: 2, stage: 'final', names, complete: true });
+  const last = await mcp.ask(call(3, { ...steering, detail: 'full' }, 'domainhound_generate_names'));
+  const checked = last.result.structuredContent.generation.names;
+  assert.deepEqual(checked.map(entry => entry.domain.domain), ['supplyfinder.com', 'paperlane.com']);
+  assert.ok(checked.every(entry => entry.domains.every(row => row.ending === 'com')));
+});
+
+test('a purchase reply links the neutral sale venue on the exact taken domain', async t => {
+  const domain = 'paperlane.dev';
+  const checkedAt = '2026-12-06';
+  const mcp = await local(t, { hosted: { async check() {
+    return { query: { name: domain, ascii: 'paperlane', exactDomain: domain }, complete: true, checkedAt,
+      choice: { pick: null }, domains: [{ domain, ending: 'dev', status: 'taken', prices: [] }] };
+  } }, context: {
+    owned: async () => [], names: async () => null, comparison: async () => [],
+    domain: async exact => ({ domain: exact, site: { state: 'for-sale', exact: true, url: 'https://' + exact + '/',
+      price: { amount: 1400, currency: 'USD' }, checkedAt }, listing: { state: 'listed', name: 'Atom',
+      url: 'https://domains.atom.com/lpd/name/' + exact, checkedAt, price: { amount: 1250, currency: 'USD' } } }),
+  } });
+  const reply = await mcp.ask(call(2, { query: domain, purchase: true }));
+  const text = reply.result.content[0].text;
+  assert.ok(text.includes('[paperlane.dev](https://www.atom.com/name/paperlane.dev) is listed on Atom · $1,250.'));
+  assert.doesNotMatch(text, /Buy:|Grab it|\/go\/|referral/);
+});
+
+test('a full answer keeps the offers behind winners and applies answered base marks to a requested variant', async t => {
+  const us = { status: 'exact_match_found', checkedAt: '2026-12-06', marks: [{ mark: 'PAPER LANE', owner: 'Example Studio' }] };
+  const mcp = await local(t, { hosted: { async check(name) {
+    const ascii = name.split('.')[0];
+    const domain = ascii + '.com';
+    const offer = { shop: 'Dynadot', firstPaymentUsd: 9, firstYearUsd: 9, renewalUsd: 11, threeYearUsd: 31,
+      checkedAt: '2026-12-06', source: 'https://prices.example/dynadot', buyUrl: 'https://www.dynadot.com/domain/search?domain=' + domain };
+    return { query: { name, ascii, exactDomain: name.includes('.') ? name : null }, complete: true,
+      trademarks: { us: ascii === 'paperlane' ? us : { status: 'unknown', marks: [] } }, choice: { pick: { ...offer, domain } }, domains: [{
+        domain, ending: 'com', status: 'available', prices: [], morePrices: [offer], priceWinners: { renewal: { shop: 'Dynadot', usd: 11 } },
+      }] };
+  } } });
+  const reply = await mcp.ask(call(2, { names: ['paperlane', 'getpaperlane.com'], detail: 'full' }));
+  const [base, variant] = reply.result.structuredContent.evidence;
+  assert.equal(base.domains[0].priceWinners.renewal.shop, 'Dynadot');
+  assert.equal(base.domains[0].prices[0].renewalUsd, 11);
+  assert.deepEqual(variant.trademarks.us, us);
+  assert.equal(variant.nameChecksFor, 'paperlane');
+  assert.equal(variant.pick, null);
 });
 
 test('a wide full referral reply keeps the verdicts and fits in 25 KB', async t => {

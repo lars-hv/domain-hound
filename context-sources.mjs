@@ -1,4 +1,4 @@
-import { lookupAtomListing } from './clis/domain-check/broker-atom.mjs';
+import { atomLanderListingUrl, lookupAtomListing } from './clis/domain-check/broker-atom.mjs';
 import { readList } from './clis/portfolio/store.mjs';
 import { playSearchLink } from './clis/domain-check/google-play.mjs';
 import { searchApps, searchMarks } from './clis/domain-check/triage-sources.mjs';
@@ -71,11 +71,12 @@ async function domainSite(domain, options) {
     if (result.stopped?.url && result.hops.length) {
       const url = result.stopped.url;
       const market = marketplace(url);
+      const listingUrl = market === 'Atom' ? atomLanderListingUrl(url, domain) : null;
       const path = url.pathname.toLowerCase().split('/').filter(Boolean);
-      const bound = path.includes(domain) || url.searchParams.get('domain')?.toLowerCase() === domain ||
-        (market === 'Atom' && path[0] === 'name' && path[1] === domain.slice(0, -4));
+      const bound = listingUrl || path.includes(domain) || url.searchParams.get('domain')?.toLowerCase() === domain ||
+        (market === 'Atom' && domain.endsWith('.com') && path[0] === 'name' && path[1] === domain.slice(0, -4));
       if (market || isParkingHost(url)) return { state: !market ? 'parked' : bound ? 'for-sale' : 'redirect', host: url.hostname,
-        url: sourceUrl(url), checkedAt, ...(market && bound && { marketplace: market }) };
+        url: listingUrl ?? sourceUrl(url), checkedAt, ...(market && bound && { marketplace: market }) };
     }
     const page = result.final;
     if (page?.status === 200 && page.body) return readSitePage(domain, page.url, page.body, checkedAt, { complete: !page.truncated });
@@ -93,7 +94,7 @@ async function candidateRows(labels, endings, variant, budgetMs = 3500) {
 
 async function registryRows(candidates, variant, budgetMs) {
   if (!candidates.length) return [];
-  const { groups } = await searchCandidates([{ candidates }], { budgetMs, cachedOnly: true, skipComSite: true });
+  const { groups } = await searchCandidates([{ candidates }], { budgetMs, skipComSite: true });
   return groups[0].results.map(row => {
     const status = ['confirmed', 'probably-free', 'premium'].includes(row.status) ? 'available' : row.status === 'taken' ? 'taken' : 'unknown';
     return { domain: row.domain, ending: row.tld, status, variant, premium: row.premium,
@@ -128,13 +129,13 @@ export function publicSources({ fetcher = globalThis.fetch, env = process.env } 
         { url: companies, checkedAt, status: matches ? 'checked' : 'unconfirmed' },
       ] };
     },
-    async domain(domain) {
-      const signal = AbortSignal.timeout(3800);
-      const url = registrySource(domain, 'com', 'rdap');
+    async domain(domain, { lookupListing = true } = {}) {
+      const signal = AbortSignal.timeout(6000);
+      const url = registrySource(domain, domain.slice(domain.indexOf('.') + 1), 'rdap');
       const [site, registry, info] = await Promise.all([
-        domainSite(domain, { signal }), boundedJson(url, signal, fetcher), lookupAtomListing(domain, { signal, fetcher }),
+        domainSite(domain, { signal }), boundedJson(url, signal, fetcher), lookupListing ? lookupAtomListing(domain, { signal, fetcher }) : null,
       ]);
-      const listing = { state: info.status, name: 'Atom', url: info.listingUrl ?? info.url,
+      const listing = info && { state: info.status, name: 'Atom', url: info.listingUrl ?? info.url,
         sourceUrl: info.url, checkedAt: info.checkedAt, ...(info.price && ['USD', 'EUR', 'GBP'].includes(info.price.currency) && { price: info.price }) };
       return { domain, site, registration: readRegistration(registry, domain, url, new Date().toISOString()), listing };
     },

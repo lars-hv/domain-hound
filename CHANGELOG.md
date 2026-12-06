@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.25
+
+- Refresh the local price cache from the hosted Domain Hound and keep each shop’s observation date, including when offline.
+- Honor naming preferences in candidate checks and rank role names first when requested.
+- Retain the offers behind full price comparisons and reuse the base name’s answered trademarks for variants.
+- Show direct registrar and sale links on shop and domain names. Rank resale venues by confirmed terms and price.
+- Record the December 6 Spaceship .dev checkout at $8.48 for the first year and $12.62 to renew.
+
 ## 0.1.24
 
 - Refresh the bundled registrar prices and retain the original dates for shops that could not be refreshed.

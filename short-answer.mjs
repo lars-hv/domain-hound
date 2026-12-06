@@ -1,9 +1,8 @@
-import { domainTier, rankedAlternatives, selectionReason, whoElse } from './name-context.mjs';
+import { domainTier, rankedAlternatives, saleLine, selectionReason, whoElse } from './name-context.mjs';
 import { canRecommend, normalizeName, preferUnlocked, qualityRank } from './clis/domain-check/name-search.mjs';
 import { priceDayIso } from './clis/domain-check/prices.mjs';
-import { md } from './display.mjs';
+import { md, offerLink } from './display.mjs';
 import { fitsBudget, preferenceScore, usMarket } from './host-context.mjs';
-import { buyLink, referralDisclosure } from './referrals.mjs';
 
 // The short answer is a small Markdown table plus at most two supporting lines. It never mentions a source that
 // failed, was blocked or is still running: that source is left out here and stays on the results page.
@@ -33,18 +32,18 @@ function pricedTable(header, rows) {
 
 // Upfront payment, renewal and shop. A multi-year minimum term says so in both price cells. Shop conditions such as a
 // required DNS provider stay on the results page.
-export function priceCells(offer) {
+export function priceCells(offer, domain) {
   const term = offer?.minimumYears ?? 1;
   const now = offer?.firstPaymentUsd ?? offer?.firstYearUsd;
   const renew = term > 1 ? offer?.renewalPaymentUsd : offer?.renewalUsd;
   if (!Number.isFinite(now) || !Number.isFinite(renew) || !offer.shop) return null;
   return [usd(now) + (term > 1 ? ' for ' + term + ' yrs' : ''), usd(renew / term) + (term > 1 ? ' (' + term + '-yr term)' : ''),
-    cell(offer.shop), priceDayIso(offer.checkedAt) ?? ''];
+    (domain && offerLink(offer, domain, offer.shop)) || cell(offer.shop), priceDayIso(offer.checkedAt) ?? ''];
 }
 
 function rowOffer(row, pick) {
   const offer = pick?.domain === row.domain ? pick : preferUnlocked(row.prices ?? []);
-  return priceCells(offer) ?? priceCells(row.prices?.find(candidate => candidate.shop === offer?.shop));
+  return priceCells(offer, row.domain) ?? priceCells(row.prices?.find(candidate => candidate.shop === offer?.shop), row.domain);
 }
 
 // Only definite registry states appear; an unanswered ending is left out.
@@ -138,15 +137,6 @@ function domainRows(check, { primary, pick, also, owned, label }) {
 
 const domainHeader = ['', 'Domain', 'Status', 'Now', 'Then/yr', 'Where'];
 
-// A Buy link only for the row the answer already recommends, and only when its offer carries a verified referral
-// link. The recommendation itself never depends on it.
-function paidRecommendation(pick, tableRows) {
-  if (!pick?.domain || !buyLink(pick, pick.domain).paid) return null;
-  const row = tableRows.find(row => row[0] === 'Best' && row[1] === cell(pick.domain) && row[2] === 'available');
-  if (!row || row[5] !== cell(pick.shop)) return null;
-  return { domain: pick.domain, shop: pick.shop, url: pick.buyUrl, paidLink: true, referralDisclosure };
-}
-
 export function shortDomainAnswer(check, options = {}) {
   return shortDomainParts(check, options).text;
 }
@@ -176,7 +166,7 @@ export function shortDomainParts(check, { link, purchase = false, market, eligib
     if (exact && (hit?.status === 'owned' || owned.has(exact))) {
       first = pick && pick.domain !== exact ? 'You own ' + name + '. Alternative: ' + cell(pick.domain) + '.' + reason : 'Keep using ' + name + '.';
     } else if (exact && hit?.status === 'available' && (!pick || pick.domain === exact) && !hit.premium) {
-      first = name + ' is available' + (!pick && hit.prices?.length ? ' above your price cap.' : '.');
+      first = name + ' is available' + (!pick && !check.nameChecksFor && hit.prices?.length ? ' above your price cap.' : '.');
     } else if (exact) {
       const state = hit?.status === 'taken' ? ' is taken.' : hit?.reason === 'reserved' ? ' is reserved.'
         : hit?.premium ? ' has ' + (/may be|possible|risk/i.test(hit.premium) ? 'possible premium pricing.' : 'premium pricing.')
@@ -211,17 +201,15 @@ export function shortDomainParts(check, { link, purchase = false, market, eligib
   const { rows: tableRows, status: statusLine } = domainRows(check, { primary, pick, also, owned, label });
   const { us } = sources(check);
   const others = ranked ? whoElseLine(whoElse(context, { hasAdvice: true, idea })) : '';
-  const buy = primary && pick?.domain === primary.domain ? paidRecommendation(pick, tableRows) : null;
-  const priced = tableRows.length ? pricedTable(domainHeader, tableRows)
-    + (buy ? '\n\nBuy: [' + cell(buy.domain) + ' at ' + cell(buy.shop) + '](' + buy.url + '). ' + referralDisclosure : '') : '';
+  const priced = tableRows.length ? pricedTable(domainHeader, tableRows) : '';
   const takenExact = hit?.status === 'taken' && !owned.has(exact);
   const alternative = takenExact && primary && tableRows.some(row => row[1] === cell(primary.domain) && row[2] === 'available')
     ? 'Best available alternative: ' + cell(primary.domain) + '.' : '';
-  const sections = takenExact ? [statusLine, alternative, priced] : [priced || first.trim(), statusLine];
+  const sections = takenExact ? [statusLine, purchase && saleLine(exact, check.sale), alternative, priced] : [priced || first.trim(), statusLine];
   const text = sections.filter(Boolean).join('\n\n');
   const notes = [appsLine(check), headsUp(us, market), others];
   const shown = answer(text, notes, link);
-  return { text: purchase && first && tableRows.length ? first + '\n\n' + shown : shown, buy };
+  return { text: purchase && first && tableRows.length ? first + '\n\n' + shown : shown };
 }
 
 // Several names or domains in one call: one row per entry.
@@ -310,7 +298,8 @@ export function shortIdeaAnswer(checks, { link, generated = false, market } = {}
   const rows = shown.map(check => {
     const found = domainPick(check);
     const prices = found ? rowOffer(found.row, found.pick) : null;
-    const domain = found ? cell(found.row.domain)
+    const offer = found && (found.pick ?? preferUnlocked(found.row.prices));
+    const domain = found ? offerLink(offer, found.row.domain) ?? cell(found.row.domain)
       : check.domains.length && check.domains.every(row => row.status === 'taken') ? 'all taken' : empty;
     return [cell(check.query.name), shortWhy(check.why), domain,
       found?.row.status === 'owned' ? 'Already yours' : prices ? prices[0] + ' / ' + prices[1] : empty, prices?.[3] ?? ''];

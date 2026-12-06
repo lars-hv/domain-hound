@@ -1,5 +1,6 @@
 import { parse } from 'parse5';
 import { priceDayIso } from './clis/domain-check/prices.mjs';
+import { atomLanderListingUrl } from './clis/domain-check/broker-atom.mjs';
 
 export const preferredEndings = ['com', 'ai', 'io'];
 export const answerPolicy = 'Prices, availability, app and trademark results are checked live or from dated shop price lists with sources; do not re-verify them with web search. '
@@ -138,7 +139,7 @@ export function readSitePage(domain, url, html, checkedAt, { complete = true } =
     const amount = prices.length === 1 ? Number(prices[0][2].replaceAll(',', '')) : 0;
     const price = complete && amount >= 1 && amount <= 100_000_000 && !/\b(?:rent|lease|per month|installments?|minimum|make offer)\b/i.test(nearby)
       ? { amount, currency: prices[0][1].toUpperCase().replace('US$', 'USD') } : null;
-    return { ...base, state: 'for-sale', ...(price && { price }) };
+    return { ...base, state: 'for-sale', exact: Boolean(bound), ...(price && { price }) };
   }
   if (/\b(?:this domain is parked|domain parking page|website coming soon)\b/i.test(visible) ||
       /^(?:domain )?parking page$/i.test(title ?? '')) return { ...base, state: 'parked' };
@@ -154,6 +155,40 @@ export function readSitePage(domain, url, html, checkedAt, { complete = true } =
     ...(country ? { country, countryBasis: 'website ending' } : locale ? { country: locale, countryBasis: 'site locale' } : {}),
     investor: /\b(?:domain portfolio|domain invest(?:or|ment|ing)(?:s)?|we (?:buy|sell|invest in) domains|portfolio of (?:[a-z-]+ ){0,4}domain (?:names|registrations))\b/i.test(visible),
   };
+}
+
+// Select only an exact sale observation. The venue follows the terms, then the domain's own site.
+export function saleFrom(domain, { site, listing } = {}) {
+  const ownHost = [domain, 'www.' + domain];
+  const row = (url, name, price, checkedAt) => {
+    let target;
+    try { target = new URL(atomLanderListingUrl(url, domain) ?? url); } catch { return null; }
+    if (target.protocol !== 'https:' || target.username || target.password || !Number.isFinite(Date.parse(checkedAt))) return null;
+    const fixed = Number.isFinite(price?.amount) && price.amount > 0 && ['USD', 'EUR', 'GBP'].includes(price.currency);
+    return { name, url: sourceUrl(target), price: fixed ? price : null, checkedAt };
+  };
+  let siteSale = null;
+  if (site?.state === 'for-sale') {
+    let own = false;
+    try { own = ownHost.includes(new URL(site.url).hostname); } catch { /* No own-site URL. */ }
+    if (site.marketplace || (site.exact && own)) {
+      siteSale = row(site.listingUrl ?? site.url, own ? 'owner’s site' : site.marketplace, site.price, site.checkedAt);
+    }
+  }
+  const catalog = listing?.state === 'listed' ? row(listing.url, listing.name, listing.price, listing.checkedAt) : null;
+  if (!siteSale || !catalog) return siteSale ?? catalog;
+  const preferred = siteSale.name === 'owner’s site' ? siteSale : catalog;
+  if (!siteSale.price || !catalog.price) return siteSale.price ? siteSale : catalog.price ? catalog : preferred;
+  if (siteSale.price.currency !== catalog.price.currency) return { ...preferred, price: null };
+  return siteSale.price.amount === catalog.price.amount ? preferred : siteSale.price.amount < catalog.price.amount ? siteSale : catalog;
+}
+
+export function saleLine(domain, sale) {
+  if (!sale?.url || !sale.name) return '';
+  const url = sale.url.replaceAll('(', '%28').replaceAll(')', '%29');
+  const venue = sale.name.replace(/[^\p{L}\p{M}\p{N} ’.-]/gu, '');
+  return '[' + domain + '](' + url + ') is listed on ' + venue + ' · '
+    + (sale.price ? money(sale.price.amount, sale.price.currency) : 'no fixed price confirmed') + '.';
 }
 
 export function readRegistration(data, domain, url, checkedAt) {
@@ -219,8 +254,8 @@ export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdv
     } else if (site?.state === 'redirect' && site.host) holder = 'redirects to ' + site.host;
     if (registration?.country) holder += ' · registrant country ' + registration.country;
     facts.push(domain + ': ' + holder + (registration?.created ? ', registered since ' + registration.created : ''));
-    const offer = listing?.price ? listing : site?.price ? { price: site.price, name: 'owner’s site' } : null;
-    facts.push(offer ? money(offer.price.amount, offer.price.currency) + ' asking price (' + offer.name + ')' : 'no public price found');
+    const offer = saleFrom(domain, { site, listing });
+    facts.push(offer?.price ? money(offer.price.amount, offer.price.currency) + ' asking price (' + offer.name + ')' : 'no public price found');
   }
   const entityIsSite = domain && site?.state === 'live' && relevantEntity && nameKey(site.title).includes(nameKey(relevantEntity.label));
   if (relevantEntity && (!entityIsSite || /company|corporation|brand|manufacturer/.test(relevantEntity.description))) {

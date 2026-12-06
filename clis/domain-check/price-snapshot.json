@@ -36,9 +36,12 @@
         },
         "dev": {
           "shop": "Spaceship",
-          "firstYear": 8.28,
-          "renewal": 12.42,
-          "transfer": 12.42
+          "firstYear": 8.48,
+          "renewal": 12.62,
+          "checkedAt": "2026-12-06",
+          "ownObservation": true,
+          "source": "https://www.spaceship.com/domains/gtld/dev/",
+          "note": "Spaceship checkout, 2026-12-06"
         },
         "app": {
           "shop": "Spaceship",

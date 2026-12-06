@@ -1,8 +1,8 @@
 import { canRecommend, domainEnding, normalizeName, preferUnlocked, validEligibility } from './clis/domain-check/name-search.mjs';
 import { priceDayIso } from './clis/domain-check/prices.mjs';
 import { businessFit, businessWords } from './name-context.mjs';
-import { md } from './display.mjs';
-import { fitsBudget, hostContext, marketEndings, preferenceScore, usMarket, validateHostContext } from './host-context.mjs';
+import { md, offerLink } from './display.mjs';
+import { fitsBudget, hostContext, marketEndings, namingDislikes, preferenceScore, rolePreference, usMarket, validateHostContext } from './host-context.mjs';
 import { portfolioDomain } from './clis/portfolio/store.mjs';
 
 // check_batch: the host writes up to 60 names, the package checks them itself (registries, app stores, exact US
@@ -96,15 +96,17 @@ function screen(checks, market) {
 
 // sources: { batchDomains(domains), localChecks(name, label) }. deadline is a performance.now() time.
 export async function checkBatch(candidates, sources, { deadline = performance.now() + 12_000, context = {} } = {}) {
+  const { allowsName, allowsEnding } = namingDislikes(context.dislikes);
+  const role = rolePreference(context.likes);
   const endings = [...new Set([...marketEndings(context.market), ...batchEndings])]
-    .filter(ending => canRecommend(ending, context.eligible) && preferenceScore(ending, context, { ending: true }) >= 0)
+    .filter(ending => allowsEnding(ending) && canRecommend(ending, context.eligible))
     .sort((a, b) => preferenceScore(b, context, { ending: true }) - preferenceScore(a, context, { ending: true }));
   const rank = row => row.status === 'owned' ? -1 : endings.indexOf(domainEnding(row.domain));
   const keywords = businessWords(context.idea);
-  const ordered = candidates.map(entry => ({ ...entry, taste: preferenceScore(entry.name, context),
+  const ordered = candidates.filter(entry => allowsName(entry.name)).map(entry => ({ ...entry, role: role(entry.name), taste: preferenceScore(entry.name, context),
     fit: businessFit(entry.why, keywords) }))
-    .sort((a, b) => b.taste - a.taste || b.fit - a.fit || a.index - b.index);
-  const owned = new Set((context.ownedDomains ?? []).map(portfolioDomain));
+    .sort((a, b) => b.role - a.role || b.taste - a.taste || b.fit - a.fit || a.index - b.index);
+  const owned = new Set((context.ownedDomains ?? []).map(portfolioDomain).filter(domain => allowsEnding(domainEnding(domain))));
   const domains = ordered.flatMap((entry, index) => endings
     .filter(ending => ending === 'com' || index < wideNames).map(ending => entry.label + '.' + ending))
     .filter(domain => !owned.has(domain));
@@ -122,7 +124,7 @@ export async function checkBatch(candidates, sources, { deadline = performance.n
     const domain = bestDomain(rows, rank, context);
     return domain ? [{ ...entry, domain, domains: rows }] : [];
   }).sort((a, b) => Number(b.domain.status === 'owned') - Number(a.domain.status === 'owned')
-    || b.taste - a.taste || rank(a.domain) - rank(b.domain) || b.fit - a.fit || a.index - b.index);
+    || b.role - a.role || b.taste - a.taste || rank(a.domain) - rank(b.domain) || b.fit - a.fit || a.index - b.index);
 
   const screened = [];
   for (let start = 0; start < withDomain.length; start += finalistRound) {
@@ -162,7 +164,8 @@ export function batchAnswer({ picks }, { link } = {}) {
     const renew = offer?.renewalUsd;
     const date = priceDayIso(offer?.checkedAt);
     const price = entry.domain.status === 'owned' ? 'Already yours'
-      : usd(now) + (Number.isFinite(renew) ? ' / ' + usd(renew) + '/yr' : '') + ' (' + cell(offer.shop) + (date ? ', ' + date : '') + ')';
+      : usd(now) + (Number.isFinite(renew) ? ' / ' + usd(renew) + '/yr' : '') + ' ('
+        + (offerLink(offer, entry.domain.domain, offer.shop) ?? cell(offer.shop)) + (date ? ', ' + date : '') + ')';
     const checks = entry.found.length ? 'Near miss: ' + entry.found[0] : entry.clear.length ? entry.clear.join(' · ')
       : entry.domain.status === 'owned' ? 'owned' : 'domain free';
     return [cell(entry.name), ...(withWhy ? [shortWhy(entry.why) || ' '] : []), cell(entry.domain.domain), price, checks];

@@ -217,6 +217,11 @@ test('a fresh install shows fallback prices when bundled and still refreshes', a
   assert.equal(await loadCachedCatalog(directory), null);
 });
 
+test('the bundled Spaceship .dev checkout keeps its own date and amounts', () => {
+  const dev = listedPrices(bundledCatalog, 'dev').find(row => row.id === 'spaceship');
+  assert.deepEqual([dev.firstYear, dev.renewal, dev.checkedAt.slice(0, 10)], [8.48, 12.62, '2026-12-06']);
+});
+
 test('fresh cached prices win over the bundled snapshot, which fills in only as the newest dated estimate', async t => {
   const directory = await testCache(t);
   const day = 86_400_000;

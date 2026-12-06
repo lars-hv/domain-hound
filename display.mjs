@@ -82,10 +82,17 @@ function preferredFirst(values, preferred, endingOf = value => value) {
 }
 
 // A data-only shop has no search URL (null), so a missing URL must never match it.
-export function safeLink(url, domain) {
+export function safeLink(url, domain, label = domain) {
   if (typeof url !== 'string' || !url || !/^[a-z0-9-]+\.(?:co\.uk|[a-z0-9-]+)$/i.test(domain) ||
       !registrarIds.some(id => shopSearchUrl(id, domain) === url)) return null;
-  return '[' + domain + '](' + url + ')';
+  return '[' + md(label) + '](' + url + ')';
+}
+
+export function offerLink(offer, domain, label = domain) {
+  if (!offer || offer.dataOnly) return null;
+  if (offer.shop === 'Porkbun' && /^[a-z0-9-]+\.(?:co\.uk|[a-z0-9-]+)$/.test(domain) &&
+      offer.buyUrl === shops.porkbun.url + encodeURIComponent(domain)) return '[' + md(label) + '](' + offer.buyUrl + ')';
+  return safeLink(offer.buyUrl, domain, label);
 }
 
 function templateLink(templates, shop, domain) {
