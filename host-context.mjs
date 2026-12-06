@@ -38,6 +38,28 @@ export function validateHostContext(args) {
 }
 
 const key = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+export function namingDislikes(dislikes = []) {
+  const endings = new Set(dislikes.flatMap(value =>
+    [...value.toLowerCase().matchAll(/(?:^|[^a-z0-9.])\.([a-z0-9-]+(?:\.[a-z0-9-]+)*)/g)].map(([, ending]) => ending)));
+  const words = dislikes.flatMap(value => {
+    const text = value.trim();
+    if (/^-?[\p{L}\p{M}\p{N}-]+$/u.test(text)) return [key(text)];
+    return [...text.matchAll(/(?<![.\p{L}\p{N}])\p{Lu}[\p{L}\p{M}\p{N}]*/gu)]
+      .map(([word]) => key(word)).filter(word => !['no', 'avoid', 'skip', 'dislike', 'nothing', 'names', 'dont', 'i'].includes(word));
+  }).filter(Boolean);
+  return { allowsName: name => !words.some(word => key(name).includes(word)),
+    allowsEnding: ending => !endings.has(ending) && !dislikes.some(value => value.trim().toLowerCase() === ending) };
+}
+
+// Match role words rather than every -er ending, which would also pick words such as water.
+const roleEnding = /(?:agent|broker|builder|captain|catcher|checker|collector|defender|driver|finder|fixer|guard|guide|helper|hound|hunter|keeper|maker|manager|master|miner|partner|pilot|planner|ranger|runner|saver|scout|seeker|solver|steward|tracker|watcher|worker)$/;
+export function rolePreference(likes = []) {
+  const wanted = likes.some(like => /\broles?\b|\bdoes a job\b|\bagent nouns?\b|-(?:er|keeper|finder|hound)\b/i.test(like)
+    || roleEnding.test(key(like)));
+  return name => wanted && roleEnding.test(key(name)) ? 1 : 0;
+}
+
 export function preferenceScore(text, { likes = [], dislikes = [] }, { ending = false } = {}) {
   const matches = list => list.filter(value => ending
     ? value.trim().toLowerCase().replace(/^\./, '') === text

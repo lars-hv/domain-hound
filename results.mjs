@@ -13,11 +13,12 @@ import { dnsNeed, shopSearchUrl, shops } from './clis/domain-check/prices.mjs';
 import { trademarkSearches } from './clis/domain-check/triage-sources.mjs';
 import { attributed, localCheckNotice, safeLink } from './display.mjs';
 import { appNameLines, checkLines, domainAnswer, nameCheckLines, pickDomain, pickLine, trademarkLines, usTrademark, visibleChecks } from './hosted-results.mjs';
-import { datedListPrices, loadCachedCatalog, priceEvidenceUrl } from './clis/domain-check/price-catalog.mjs';
+import { datedListPrices, loadPriceCatalog, priceEvidenceUrl } from './clis/domain-check/price-catalog.mjs';
 import { alternativeEndings } from './hosted.mjs';
 import { anchor, escape, paragraph, priceDay, publicShare, renderCards } from './results-cards.mjs';
 import { shareUrl } from './share.mjs';
-import { paidBuyUrl, plainOffer, referralDisclosure, referralLike, withoutReferral } from './referrals.mjs';
+import { plainOffer, referralLike } from './referrals.mjs';
+import { rolePreference } from './host-context.mjs';
 import { compareScores, scoreEligible, scoreHeadline, scoreName } from './clis/domain-check/name-score.mjs';
 
 const cash = value => Number.isFinite(value) ? '$' + value.toFixed(2) : null;
@@ -551,16 +552,13 @@ function hostedPrices(row, pick, budget) {
   }
   return prices.map(offer => {
     const shop = shops[shopIds.get(offer.shop)];
-    // The hosted catalog sets its own price-only flag. Match both registrar and exact domain. A paid link must be
-    // the verified referral link for the same shop and domain; any other referral field is dropped.
-    const paid = paidBuyUrl(offer, row.domain);
+    // The hosted catalog sets its own price-only flag. Match both registrar and exact domain.
     const quote = plainOffer(offer, row.domain);
     const expected = shop && shop.url + encodeURIComponent(row.domain) + (shop.suffix ?? '');
-    const canBuy = !quote.dataOnly && expected && (paid || quote.buyUrl === expected)
+    const canBuy = !quote.dataOnly && expected && quote.buyUrl === expected
       && (!row.eligibility || row.eligibility.need || row.eligibility.note)
       && (budget == null || quote.firstPaymentUsd <= budget);
-    return paid && canBuy ? { ...quote, buyUrl: paid, paidLink: true, referralDisclosure }
-      : { ...withoutReferral(quote), buyUrl: canBuy ? expected : null };
+    return { ...quote, buyUrl: canBuy ? expected : null };
   });
 }
 
@@ -632,7 +630,7 @@ function localCard(group, pick, data, args, catalog) {
         const costs = termCosts(record.ending, item.firstYear, item.renewal);
         prices.push({ shop: item.shop, firstYearUsd: item.firstYear, renewalUsd: item.renewal,
           firstPaymentUsd: costs.firstPayment, renewalPaymentUsd: costs.renewalPayment, threeYearUsd: costs.threeYear,
-          minimumYears: costs.minimumYears, checkedAt: item.checkedAt, buyUrl: shopSearchUrl(item.id, record.domain) });
+          minimumYears: costs.minimumYears, checkedAt: item.checkedAt, buyUrl: item.dataOnly ? null : shopSearchUrl(item.id, record.domain) });
       }
     }
     for (const price of prices) {
@@ -771,9 +769,12 @@ export function resultPages({ env = process.env,
       const kept = reusedBase(reuse, directory);
       const base = kept ?? new Date().toISOString().replaceAll(/[:.]/g, '-') + '-' + slug + '-' + randomUUID().slice(0, 8);
       const filename = resolve(directory, base + '.html');
-      const catalog = local && groups.length ? await loadCachedCatalog().catch(() => null) : null;
+      const catalog = local && groups.length ? await loadPriceCatalog({ now: new Date(at) }).catch(() => null) : null;
       const shown = [...visibleChecks(data.checks ?? [], args, data.generation)];
-      if (data.generation?.stage === 'final') shown.sort((a, b) => (b.score?.value ?? -1) - (a.score?.value ?? -1));
+      if (data.generation?.stage === 'final') {
+        const role = rolePreference(args.likes);
+        shown.sort((a, b) => role(b.query.name) - role(a.query.name) || (b.score?.value ?? -1) - (a.score?.value ?? -1));
+      }
       const hiddenWarnings = (data.checks ?? []).filter(check => !shown.includes(check) && usTrademark(check)?.status === 'exact_match_found').map(check => hostedWarning(check)).join('');
       const cards = data.hosted ? shown.map(check => hostedCard(check, data.pending, args, data.generation?.priceSnapshot?.checkedAt))
         : groups.map((group, index) => localChecks?.[index] ? {

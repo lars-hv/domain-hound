@@ -5,7 +5,7 @@ import { hostedBase } from './clis/domain-check/google-play-hosted.mjs';
 import { defaultEndings, normalizeName } from './clis/domain-check/name-search.mjs';
 import { rdapSignal } from './clis/domain-check/registry.mjs';
 import { searchApps } from './clis/domain-check/triage-sources.mjs';
-import { checkedReferrals, referralsEnabled } from './referrals.mjs';
+import { checkedReferrals } from './referrals.mjs';
 
 export { hostedBase };
 // Page-only evidence. Symbols survive the internal object spreads and stay out of MCP JSON.
@@ -101,11 +101,8 @@ export function hostedClient(version, { env = process.env, fetchFn = fetch, appl
     return null;
   }
 
-  // Referral links are opt-in on this machine only, so the same package stays plain in every other client.
-  const referrals = referralsEnabled(env);
   const clientHeaders = {
     'X-Domain-Hound-Client': 'mcp/' + version,
-    ...(referrals && { 'X-Domain-Hound-Referrals': '1' }),
     ...(env.DOMAIN_HOUND_INTERNAL === '1' && { 'X-Domain-Hound-Internal': '1' }),
     ...(env.DOMAIN_HOUND_TEST === '1' && { 'X-Domain-Hound-Test': '1' }),
   };
@@ -138,8 +135,7 @@ export function hostedClient(version, { env = process.env, fetchFn = fetch, appl
         ? 'response timed out' : 'invalid or incomplete JSON response', true);
     });
     if (valid && !valid(answer)) throw new HostedRequestError('response did not match the API format', true);
-    // Every answer passes the referral check here: only a verified paid link survives, and only when opted in.
-    return checkedReferrals(answer, referrals);
+    return checkedReferrals(answer);
   }
 
   async function read(path, options, retry = false) {

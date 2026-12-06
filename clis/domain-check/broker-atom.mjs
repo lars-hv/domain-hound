@@ -44,6 +44,14 @@ export function exactAtomListingUrl(value, domain) {
     ? url.href : null;
 }
 
+export function atomLanderListingUrl(raw, domain) {
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.origin !== 'https://domains.atom.com' || url.username || url.password) return null;
+  const name = /^\/lpd\/name\/([a-z0-9.-]+)\/?$/i.exec(url.pathname)?.[1];
+  return name?.toLowerCase() === domain ? 'https://www.atom.com/name/' + domain : null;
+}
+
 export async function lookupAtomListing(domain, {
   fetcher = globalThis.fetch, timeoutMs = 8500, signal, now = () => new Date(),
 } = {}) {
@@ -64,7 +72,7 @@ export async function lookupAtomListing(domain, {
     if (!rows) return result('unavailable');
     const matches = rows.filter(row => typeof row?.domain === 'string' && row.domain.toLowerCase() === domain);
     for (const row of matches) {
-      const listingUrl = exactAtomListingUrl(row.url, domain);
+      const listingUrl = atomLanderListingUrl(row.url, domain) ?? exactAtomListingUrl(row.url, domain);
       if (!listingUrl) continue;
       const price = Number.isFinite(row.price) && row.price > 0 && row.price <= Number.MAX_SAFE_INTEGER / 100
         && typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency)

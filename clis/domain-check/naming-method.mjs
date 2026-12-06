@@ -22,6 +22,7 @@ export const namingRecipe = (about = '', context = {}) => [
     'Three-year USD cap': context.budgetThreeYearUsd, 'Owned domains': context.ownedDomains?.join(', '),
     Likes: context.likes?.join(', '), Dislikes: context.dislikes?.join(', '), 'Eligible endings': context.eligible?.join(', ') })
     .filter(([, value]) => value || value === 0).map(([label, value]) => label + ': ' + shortText(String(value))),
+  ...(context.likes?.length || context.dislikes?.length ? ['Use these preferences in every naming round. Lead with compound role names when requested, and leave out disliked example words and endings.'] : []),
   '1. Best domain: check the exact name and report the best ending, upfront price and renewal.',
   '2. Best alternative: try other suitable endings for the same name and choose the strongest available one.',
   '3. Rebrand: picture a real customer moment. Explore six territories: the job, result, familiar metaphor, object or place, role, and real-word twist.',

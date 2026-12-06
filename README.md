@@ -93,14 +93,16 @@ to collect it. The answer starts with a notice when it uses local checks. Set `D
 checks or `DOMAIN_HOUND_DEBUG=1` to log hosted failures to stderr.
 Set `DOMAIN_HOUND_INTERNAL=1` in the MCP server's environment to label its hosted traffic as internal in the usage dashboard.
 For automation that calls the hosted API, set `DOMAIN_HOUND_TEST=1` to label those requests as tests.
-Local naming uses the naming method to come up with candidates, then checks the supplied names. The local name screen
+Local naming uses the naming method to come up with candidates, then checks the supplied names. Local checks refresh the
+shared price cache in the background. The first lookup can use the bundled prices while that cache fills. Both sources
+keep each offer’s original date. The local name screen
 can also use EUIPO and Patentstyret credentials and check rival websites.
 
 For a live price quote, use `quote_domain` or explicitly request a shop check. Set `DOMAIN_HOUND_SPACESHIP_KEY` and `DOMAIN_HOUND_SPACESHIP_SECRET` (Spaceship permission `domains:read`), or `DOMAIN_HOUND_DYNADOT_KEY` (a production API key). Dynadot gives its production key account-wide access. Domain Hound only uses it to search. It shows premium pricing when it has a quote and points you to the shop when it has a premium signal without a price.
 
 GitHub allows 60 anonymous API requests an hour. To check GitHub handles more often, set `DOMAIN_HOUND_GITHUB_TOKEN` to a token with no scopes; Domain Hound sends it only to `api.github.com`.
 
-Registrar referral links are off by default. For a local installation, `DOMAIN_HOUND_REFERRALS=1` opts in to disclosed links when the hosted service enables them for the npm channel. The referral never changes the price order.
+The npm package links directly to the registrar or marketplace.
 
 For the optional browser fallback, run `npm install domain-hound playwright && npx playwright install chromium` in a project directory and start your MCP client there. Ask for a live shop check to set the `confirm` tool flag, or use `--confirm` with the CLI.
 
@@ -203,7 +205,7 @@ Quotes, transfer quotes, DNS plans, order and transfer claims and receipts stay 
 
 Hosted checks send the name or domain to Domain Hound. A hosted naming round sends its brief, proposals and conversation notes to
 Domain Hound and Cloudflare Workers AI. Set `DOMAIN_HOUND_LOCAL=1` for local lookups. Local lookups share candidates
-with public evidence sources. Catalog downloads carry no candidate name. Clicking a results link sends the name in that link.
+with public evidence sources. The shared price refresh uses a fixed synthetic name and sends no user query. Clicking a results link sends the name in that link.
 
 | Host or service | What the lookup sends |
 | --- | --- |

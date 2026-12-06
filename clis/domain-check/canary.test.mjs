@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { checkCanaryDomains, countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, summarize }
   from '../../scripts/canary.mjs';
+import { datedListPrices, loadPriceCatalog } from './price-catalog.mjs';
 
 const now = new Date('2026-11-24T06:17:00Z');
 const checkedAt = now.toISOString();
@@ -25,7 +26,8 @@ test('the daily domain check consumes a hosted snapshot and preserves the observ
       catalogRequests++;
       const { pathname, searchParams } = new URL(url);
       const rows = endings => endings.map(ending => ({ domain: 'houndpricecatalogprobe.' + ending, ending,
-        prices: [{ shop: 'Dynadot', firstYearUsd: 17, renewalUsd: 21, checkedAt }] }));
+        prices: [{ shop: 'Dynadot', firstYearUsd: 17, renewalUsd: 21, checkedAt },
+          { shop: 'Gandi', firstYearUsd: 1, renewalUsd: 2, checkedAt: '2026-11-20', buyUrl: null }] }));
       if (pathname === '/v1/check') {
         assert.equal(searchParams.get('name'), 'houndpricecatalogprobe');
         return Response.json({ priceSnapshot: { checkedAt: now.toISOString() },
@@ -41,6 +43,8 @@ test('the daily domain check consumes a hosted snapshot and preserves the observ
   };
   const listCheck = async options => (await checkCanaryDomains(label, options)).find(row => row.source === 'check_domains list prices');
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
+  const cached = await loadPriceCatalog({ directory, now });
+  assert.ok(datedListPrices(cached, 'sh', now).some(row => row.bundled));
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
   assert.equal(catalogRequests, 2);
   const later = { ...options, now: new Date('2026-12-10T12:00:00Z'), catalogFetcher: async () => { throw new Error('offline'); } };

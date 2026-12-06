@@ -7,6 +7,7 @@ import { withShopPages } from './confirm.mjs';
 import { capabilityArgs, packageJson } from '../../packaged.mjs';
 import { catalogPrice, dynadotOffer, offer, shops } from './prices.mjs';
 import { hostedBase } from './google-play-hosted.mjs';
+import { retryAfterMs } from './registry.mjs';
 
 // Default order follows the hosted checker. Other catalog endings are available on request.
 export const targetEndings = ['com', 'ai', 'io', 'dev', 'app', 'co', 'so', 'sh', 'tech', 'inc'];
@@ -91,7 +92,9 @@ async function readHostedPrices(fetcher, group, now, test) {
     ...(body && { method: 'POST', body }) });
   if (!response.ok) {
     await response.body?.cancel();
-    return { stop: response.status === 403 || response.status === 429 };
+    return [403, 429].includes(response.status)
+      ? { blockedUntil: now.getTime() + Math.max(hostedInterval, retryAfterMs(response.headers.get('retry-after'), now.getTime()) ?? 0) }
+      : {};
   }
   const data = await response.json();
   const rows = defaults ? data.domains : data.result?.structuredContent?.results;
@@ -102,7 +105,8 @@ async function readHostedPrices(fetcher, group, now, test) {
       const id = hostedShops.find(id => shops[id].name === price.shop);
       if (!id || !validDate(price.checkedAt) || Date.parse(price.checkedAt) > now ||
           ![price.firstYearUsd, price.renewalUsd].every(amount => Number.isFinite(amount) && amount >= 0.5 && amount <= 5000)) return [];
-      return [{ id, shop: price.shop, firstYear: price.firstYearUsd, renewal: price.renewalUsd, checkedAt: price.checkedAt }];
+      return [{ id, shop: price.shop, firstYear: price.firstYearUsd, renewal: price.renewalUsd, checkedAt: price.checkedAt,
+        ...(price.buyUrl === null && { dataOnly: true }) }];
     })]).filter(([, prices]) => prices.length)) };
 }
 
@@ -111,14 +115,20 @@ export async function refreshHostedPrices({ directory = cacheDir, now = new Date
   const saved = await readCache(directory, hostedFilename);
   const rows = { ...saved?.rows };
   const attempts = { ...saved?.attempts };
+  let blockedUntil = saved?.blockedUntil ?? 0;
+  if (blockedUntil > now) return Object.keys(rows).length > 0;
   for (const [index, group] of hostedGroups.entries()) {
-    if (!group.some(ending => endings.includes(ending)) || now - (attempts[index] ?? -Infinity) < hostedInterval) continue;
+    const age = now - (attempts[index] ?? -Infinity);
+    if (!group.some(ending => endings.includes(ending)) || (age >= 0 && age < hostedInterval)) continue;
     attempts[index] = now.getTime();
     const reply = await readHostedPrices(catalogFetcher, group, now, env.DOMAIN_HOUND_TEST === '1').catch(() => ({}));
     Object.assign(rows, reply.rows);
-    if (reply.stop) break;
+    if (reply.blockedUntil) {
+      blockedUntil = reply.blockedUntil;
+      break;
+    }
   }
-  await writeCache(directory, hostedFilename, { rows, attempts }).catch(() => {});
+  await writeCache(directory, hostedFilename, { rows, attempts, blockedUntil }).catch(() => {});
   return Object.keys(rows).length > 0;
 }
 
@@ -133,6 +143,7 @@ export async function loadPriceCatalog({ directory = cacheDir, now = new Date() 
 function sourcesOf(catalog) {
   if (!catalog) return {};
   if (catalog.catalogs) return catalog.catalogs;
+  if (!catalog.prices) return {};
   return Object.fromEntries(['spaceship', 'gandi'].map(id => [id, {
     checkedAt: catalog.checkedAt,
     prices: Object.fromEntries(Object.entries(catalog.prices).filter(([, row]) => row.shop === shops[id].name)),
@@ -162,7 +173,7 @@ function readBundledCatalog() {
 
 export const bundledCatalog = readBundledCatalog();
 
-// List prices for one ending, best evidence first:
+// Prefer dated hosted evidence. Offline list prices for one ending, best evidence first:
 // 1. cached rows inside the eight-day window (a live refresh or a recent one);
 // 2. otherwise the bundled snapshot as a dated estimate, or older cached rows if they are at least as new.
 // Without a snapshot for the ending, an older cached price is never shown. Rows from the snapshot carry
@@ -455,9 +466,12 @@ export async function refreshPrices({
 }
 
 export function catalogOffers(catalog, tld, domain, rows = listedPrices(catalog, tld)) {
-  return rows.map(row => offer(row.id, domain, {
-    firstYear: row.firstYear, regularFirstYear: row.firstYear, renewal: row.renewal,
-    transferPrice: row.transfer, regularTransferPrice: row.transfer,
-    evidence: 'shop', source: row.bundled ? 'bundled' : 'saved', checkedAt: row.checkedAt,
-  }));
+  return rows.map(row => {
+    const listed = offer(row.id, domain, {
+      firstYear: row.firstYear, regularFirstYear: row.firstYear, renewal: row.renewal,
+      transferPrice: row.transfer, regularTransferPrice: row.transfer,
+      evidence: 'shop', source: row.bundled ? 'bundled' : 'saved', checkedAt: row.checkedAt,
+    });
+    return row.dataOnly ? { ...listed, buyUrl: null, dataOnly: true } : listed;
+  });
 }

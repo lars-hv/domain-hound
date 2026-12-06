@@ -3,7 +3,6 @@ import { cheapestOffer, normalizeName } from './clis/domain-check/name-search.mj
 import { localCheckNotice } from './display.mjs';
 import { sharePage, shareUrlLimit } from './site/r/share-format.mjs';
 import { cardStyle, resultMark } from './results-style.mjs';
-import { buyLink, referralDisclosure } from './referrals.mjs';
 
 const cash = value => Number.isFinite(value) ? '$' + value.toFixed(2) : null;
 const watchLink = domain => 'https://domainhound.dev/watch/?domain=' + encodeURIComponent(domain);
@@ -42,16 +41,9 @@ function timestamp(value) {
     + date.toISOString().slice(11, 16) + ' UTC</time>';
 }
 
-// A verified referral link is marked sponsored; every other Buy link stays as it was.
-function shopLink(label, quote, domain) {
-  const { url, paid } = buyLink(quote, domain);
-  return paid ? '<a rel="sponsored" href="' + escape(url) + '">' + escape(label) + '</a>' : url ? anchor(label, url) : escape(label);
-}
-const paidQuote = (quote, domain) => buyLink(quote, domain).paid;
-
 function shopTable(domain, quotes, cheapest) {
   const headers = ['Shop', 'Year 1', 'Per year', '3 years'].map(label => '<th scope="col">' + label + '</th>').join('');
-  const rows = quotes.map(q => '<tr><th scope="row">' + (q.buyUrl ? shopLink(q.shop, q, domain) : escape(q.shop))
+  const rows = quotes.map(q => '<tr><th scope="row">' + (q.buyUrl ? anchor(q.shop, q.buyUrl) : escape(q.shop))
     + (q === cheapest ? '<small class="lowest">Cheapest upfront</small>' : '')
     + (!q.buyUrl ? '<small>Price only</small>' : '') + '</th>'
     + [q.firstYearUsd, q.renewalUsd, q.threeYearUsd].map(price => '<td>' + amount(price) + '</td>').join('') + '</tr>');
@@ -65,8 +57,7 @@ function endingCard(row, card, intro = '') {
   const [lowestTotal] = prices;
   const cheapest = cheapestOffer(prices);
   const buy = prices.find(price => price.buyUrl);
-  const buyUrl = buy && buyLink(buy, row.domain).url;
-  const paid = Boolean(buy && paidQuote(buy, row.domain));
+  const buyUrl = buy?.buyUrl;
   const best = card.pick?.domain === row.domain && Boolean(buy);
   const first = (best && prices.find(price => price.shop === card.pick.shop)) || lowestTotal;
   const more = prices.length - 3;
@@ -84,10 +75,8 @@ function endingCard(row, card, intro = '') {
         + (Number.isFinite(first.renewalUsd) ? ' Renewal ' + amount(first.renewalPaymentUsd ?? first.minimumYears * first.renewalUsd) + ' per payment.' : '')
         + '</p>' : '') : '<p class="offer-condition">No standard price listed.</p>')
     + intro + (row.note ? '<p class="offer-condition">' + escape(row.note) + '</p>' : '')
-    + (buyUrl ? '<a class="action" aria-label="Buy ' + escape(row.domain + ' at ' + buy.shop) + '"' + (paid ? ' rel="sponsored"' : '')
-      + ' href="' + escape(buyUrl)
-      + '">Buy at ' + escape(buy.shop) + (buy !== first ? ' · ' + amount(buy.threeYearUsd) + ' for 3 years' : '') + '</a>' : '')
-    + (paid ? '<p class="offer-condition referral-note">' + escape(referralDisclosure) + '</p>' : '')
+    + (buyUrl ? '<a class="action" aria-label="' + escape(row.domain + ' at ' + buy.shop) + '" href="' + escape(buyUrl)
+      + '">' + escape(buy.shop) + '</a>' + (buy !== first ? ' · ' + amount(buy.threeYearUsd) + ' for 3 years' : '') : '')
     + (buy?.shop === 'Cloudflare' ? '<p class="offer-condition">Requires Cloudflare DNS.</p>' : '')
     + (buy && Number.isFinite(buy.firstYearUsd) && buy.renewalUsd > 3 * buy.firstYearUsd ? '<p class="renewal-warning">Renewal at '
       + escape(buy.shop) + ' costs more than 3 times the first year.</p>' : '')
@@ -157,12 +146,10 @@ function priceCaption(cards) {
   }
   if (!dates.size && !confirmed.size) return '';
   const missing = [dates.delete(null), confirmed.delete(null)].some(Boolean);
-  const paid = cards.some(card => card.domains.some(row => row.status === 'available'
-    && row.prices.some(quote => quote.buyUrl && paidQuote(quote, row.domain))));
   const lines = [
     dates.size && 'Price list dated ' + [...dates].join(' and ') + '.',
     confirmed.size && 'Shop quotes checked ' + [...confirmed].join(' and ') + '.',
-    missing && 'Some prices are undated.', 'USD before tax.', paid && referralDisclosure,
+    missing && 'Some prices are undated.', 'USD before tax.',
   ];
   return '<p class="quote-caption">' + lines.filter(Boolean).join(' ') + '</p>';
 }

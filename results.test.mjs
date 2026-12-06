@@ -216,14 +216,15 @@ test('hosted receipts put the pick, app stores and trademark before shop compari
   assert.ok(body.includes('class="trademark-warning"'));
   assert.match(body, /has an exact live US trademark match \(Example Labs\)/);
   assert.match(body, /https:\/\/tsdr\.uspto\.gov\/#caseNumber=12345678">example/);
-  const order = ['Hound’s pick', 'App Store (iOS)', 'Google Play (Android)', 'class="trademark-warning"', 'Buy at Cloudflare'];
+  const action = 'aria-label="example.dev at Cloudflare"';
+  const order = ['Hound’s pick', 'App Store (iOS)', 'Google Play (Android)', 'class="trademark-warning"', action];
   const positions = order.map(value => body.indexOf(value));
   assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])));
   assert.match(body, /Search aid, not legal advice\./);
-  assert.match(body, /Buy at Cloudflare/);
+  assert.match(body, /class="action"[^>]+>Cloudflare</);
   assert.match(body, /Renewal at Cloudflare costs more than 3 times the first year/);
   assert.match(body, /<details[^>]*><summary[^>]*>\+1 more shop<\/summary>/);
-  assert.ok(body.indexOf('Buy at Cloudflare') < body.indexOf('+1 more shop'));
+  assert.ok(body.indexOf(action) < body.indexOf('+1 more shop'));
   assert.match(body, /<time datetime="/);
   assert.doesNotMatch(body, /Agent text stays intact/);
 });
@@ -288,7 +289,7 @@ test('scored ideas keep page order and the same saved page updates in place', as
   assert.match(html, /Name score 61\/100/);
   assert.match(html, /Why this name\?/);
   assert.match(html, /Price list dated 24 Nov 2026/);
-  assert.match(html, /Buy at Dynadot/);
+  assert.match(html, /class="action"[^>]+>Dynadot</);
   assert.doesNotMatch(html, /http-equiv="refresh"/);
   assert.deepEqual(final.checks.map(check => check.query.name), ['heron', 'otter']);
 });

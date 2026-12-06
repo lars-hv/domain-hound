@@ -284,7 +284,7 @@ export function applyLiveSite(registry, site) {
 
 export function listQuote(catalog, { domain, tld }, now, bundled = bundledCatalog) {
   // Data-only shops never become the listed pick or its checkout link.
-  const prices = datedListPrices(catalog, tld, now, bundled).filter(row => linkable(row.id)).sort((a, b) =>
+  const prices = datedListPrices(catalog, tld, now, bundled).filter(row => !row.dataOnly && linkable(row.id)).sort((a, b) =>
     a.firstYear - b.firstYear || a.renewal - b.renewal);
   // A DNS-locked list price gives way to an unlocked shop within $2 over 3 years.
   const threeYear = row => termCosts(tld, row.firstYear, row.renewal).threeYear;

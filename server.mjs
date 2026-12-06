@@ -1,8 +1,8 @@
 import { shopSearchUrl, shops } from './clis/domain-check/prices.mjs';
-import { answerPolicy, affordableAdvice, appleSource, closeLabels, preferredEndings } from './name-context.mjs';
+import { answerPolicy, affordableAdvice, appleSource, closeLabels, preferredEndings, saleFrom } from './name-context.mjs';
 import { publicSources, registrySource } from './context-sources.mjs';
 import { portfolioDomain } from './clis/portfolio/store.mjs';
-import { fitsBudget, hostContext, marketEndings, preferenceScore, validateHostContext } from './host-context.mjs';
+import { fitsBudget, hostContext, marketEndings, namingDislikes, preferenceScore, rolePreference, validateHostContext } from './host-context.mjs';
 import { playSearchLink } from './clis/domain-check/google-play.mjs';
 import { geoInstruction, namingRecipe } from './clis/domain-check/naming-method.mjs';
 import { asciiDomain, canRecommend, choosePick, defaultEndings, domainEnding, normalizeName, pickCapUsd, restrictedEndings, supportedEndings, validEligibility } from './clis/domain-check/name-search.mjs';
@@ -17,9 +17,9 @@ import { callPurchaseTool, purchaseToolNames, registeredTools, withCheckQuoteOff
 import { candidateFields, compactScore, compareScores, scoreEligible, scoreHandles, scoreName, validCandidate } from './clis/domain-check/name-score.mjs';
 import { scoreLogger } from './clis/domain-check/score-log.mjs';
 import { alternativeEndings, hostedClient, hostedDebug } from './hosted.mjs';
-import { checkLines, generatedChecks, hostedChecks, hostedResult, visibleChecks } from './hosted-results.mjs';
+import { checkLines, generatedChecks, hostedChecks, hostedResult, reuseVariantTrademarks, visibleChecks, withPriceOffers } from './hosted-results.mjs';
 import { doneGuidance, shortBatchAnswer, shortDomainParts, shortIdeaAnswer } from './short-answer.mjs';
-import { fitPaidAnswer, withoutReferral } from './referrals.mjs';
+import { checkedReferrals, plainOffer } from './referrals.mjs';
 import { capabilityArgs, capabilityDir, isEntry, packageJson } from './packaged.mjs';
 import { batchAnswer, batchArguments, batchFacts, batchGeneration, checkBatch, maxBatch } from './batch.mjs';
 
@@ -299,7 +299,7 @@ const errorResult = message => toolResult(errorText(message), true);
 // Keep the existing compact structured response, including the complete batch status list.
 function compactCheckResult(result, full) {
   if (result.isError) return result;
-  const { names, resultPage, pending, checks, nameEvidence, buy } = result.structuredContent;
+  const { names, resultPage, pending, checks, nameEvidence } = result.structuredContent;
   const text = result.content[0].text;
   const batch = (names?.length ?? 0) > 1;
   const listSources = !batch && (full || /All \d+ checked endings are taken\./.test(text));
@@ -319,14 +319,16 @@ function compactCheckResult(result, full) {
   });
   // By default only settled sources reach the host; the results page keeps the rest.
   const settled = source => full || definiteSource(source) ? source : undefined;
-  const evidence = (checks ?? nameEvidence)?.filter(check => check.ranked || check.ownedDomains?.length).map(check => ({
+  const evidence = (checks ?? nameEvidence)?.filter(check => full || check.ranked || check.ownedDomains?.length).map(check => ({
     name: check.query.name, exactDomain: check.query.exactDomain, ownedDomains: check.ownedDomains,
     pick: check.choice?.pick, alternative: (check[alternativeEndings] ?? check.alternatives)?.choice?.pick,
+    ...(check.nameChecksFor && { nameChecksFor: check.nameChecksFor }),
+    ...(check.sale && full && { sale: check.sale }),
     ...(full && { context: check.context, advice: check.advice }),
     domains: [...new Map([...((check[alternativeEndings] ?? check.alternatives)?.domains ?? []), ...check.domains].map(row => [row.domain, row])).values()]
-      .filter(row => (listSources || text.includes(row.domain)) && (full || row.status !== 'unknown' || row.reason === 'reserved')).map(row => ({
+      .filter(row => (full || listSources || text.includes(row.domain)) && (full || row.status !== 'unknown' || row.reason === 'reserved')).map(row => ({
       domain: row.domain, status: row.status, variant: row.variant, checkedAt: row.checkedAt, source: row.source,
-      ...(full && !batch && row.status === 'available' && { prices: row.prices.slice(0, 3) }),
+      ...(full && row.status === 'available' && { prices: row.prices ?? [], ...(row.priceWinners && { priceWinners: row.priceWinners }) }),
     })),
     appStore: settled(check.appStore ?? check.nameChecks?.appStore), googlePlay: settled(check.googlePlay ?? check.nameChecks?.googlePlay),
     trademarks: compactTrademarks(check.trademarks ?? check.nameChecks?.trademarks, full),
@@ -335,9 +337,24 @@ function compactCheckResult(result, full) {
     ...(evidence?.length && { evidence }),
     ...(resultPage && { resultPage }), ...(pending && { pending }),
     ...(rows.length && { rows }),
-    ...(buy && { buy }),
   };
   return { ...result, structuredContent };
+}
+
+function fitFullCheck(result) {
+  const fits = reply => Buffer.byteLength(JSON.stringify(reply)) <= 24_000;
+  if (fits(result)) return result;
+  const { structuredContent: facts } = result;
+  const text = [result.content[0]?.text?.split('\n').find(line => line.includes('Open results')),
+    'Open the results page for every checked price and source.'].filter(Boolean).join('\n\n');
+  const brief = { ...result, content: [{ type: 'text', text }], structuredContent: facts };
+  if (fits(brief)) return brief;
+  const compact = { ...brief, structuredContent: { ...facts, evidence: facts.evidence?.map(({ domains, ...check }) => ({
+    ...check, domains: domains?.map(({ prices, priceWinners, ...row }) => row),
+  })) } };
+  if (fits(compact)) return compact;
+  const { evidence, ...rest } = facts;
+  return { ...brief, structuredContent: rest };
 }
 
 function compactTrademarks(trademarks, full) {
@@ -394,8 +411,6 @@ function lookupResult(page, args, triage = false) {
     ? shortIdeaAnswer(visibleChecks(checks ?? [], args, page.generation), { ...options, generated: Boolean(page.generation) })
     : single ? single.text
       : shortBatchAnswer(checks.map(withAlternatives), { market: args.market });
-  // The short structured recommendation carries the same verified paid link the text shows, and nothing else paid.
-  if (single?.buy) result.structuredContent.buy = single.buy;
   // The local fallback's own notice stays on the results page; the short answer carries only checked facts.
   const notes = args.purchase && !triage ? [page.quoteOffer ? 'Ask for a live Spaceship quote.' : 'This check leaves checkout to you.'] : [];
   const text = triage ? short : [
@@ -849,6 +864,8 @@ export async function serve({
     const registries = new Map();
     const variants = new Map();
     const localAlternatives = new Map();
+    const trademarkChecks = new Map();
+    const namedLabels = (args.names ?? [args.query]).filter(Boolean).map(name => ({ name: name.split('.')[0], label: normalizeName(name.split('.')[0]) }));
     function get(map, key, work, fallback) {
       if (!map.has(key)) map.set(key, Promise.resolve().then(work).catch(() => fallback));
       return map.get(key);
@@ -859,10 +876,16 @@ export async function serve({
       const label = check.query.ascii ?? normalizeName(check.query.name.split('.')[0]);
       if (!label) return check;
       const exact = check.query.exactDomain;
+      const base = exact && namedLabels.find(base => base.label !== label && base.label && closeLabels(base.label).includes(label));
       const ownedDomains = await ownedFor(label);
       const owned = new Set(ownedDomains);
       const limits = selectedEndings(args);
       const hit = check.domains.find(row => row.domain === exact);
+      const priorSale = hit?.sale;
+      const hostedSale = priorSale && saleFrom(exact, { listing: { state: 'listed',
+        url: priorSale.listing_url, name: priorSale.venue === 'own site' ? 'owner’s site' : priorSale.venue,
+        price: { amount: priorSale.price, currency: priorSale.currency }, checkedAt: priorSale.checked_at,
+      } });
       // A taken exact domain always gets ranked alternatives: when the hosted comparison is late, the local registry
       // check of the other endings stands in for it in the first answer.
       const comparison = check[alternativeEndings] ?? (exact &&
@@ -872,12 +895,15 @@ export async function serve({
       const com = label + '.com';
       const blocked = originals.some(row => !row.variant && preferredEndings.includes(row.ending) &&
         (row.status === 'taken' || owned.has(row.domain)));
-      const [name, domain, close, localChecks] = await Promise.all([
+      const [name, domain, close, localChecks, exactSite] = await Promise.all([
         context ? get(names, label, () => context.names(check.query.name.split('.')[0], label), { entities: null, companies: null }) : null,
         originals.some(row => row.domain === com && row.status === 'taken') && !owned.has(com)
-          ? context ? get(registries, label, () => context.domain(com), { domain: com }) : { domain: com } : null,
+          ? context ? get(registries, com, () => context.domain(com, { lookupListing: exact !== com || !hostedSale }), { domain: com }) : { domain: com } : null,
         context && blocked ? get(variants, label, () => context.variants(closeLabels(label), preferredEndings), []) : [],
-        local && context?.localChecks ? context.localChecks(check.query.name.split('.')[0], label).catch(() => null) : null,
+        local && context?.localChecks ? get(trademarkChecks, base?.label ?? label,
+          () => context.localChecks(base?.name ?? check.query.name.split('.')[0], base?.label ?? label), null) : null,
+        exact && exact !== com && hit?.status === 'taken' && !owned.has(exact) && !hostedSale && context?.domain
+          ? get(registries, exact, () => context.domain(exact), null) : null,
       ]);
       const adviceContext = { label, ...name, ...domain,
         linkedin: check.nameChecks?.handles?.find(row => row.platform === 'LinkedIn' && row.state === 'taken') ?? name?.linkedin };
@@ -885,7 +911,7 @@ export async function serve({
       const reprice = row => {
         if (local || row.status !== 'available' || row.premium) return row;
         const list = (priceLists.get(row.ending) ?? []).filter(offer => offer.checkedAt && offer.source?.startsWith('https://'))
-          .map(offer => ({ ...withoutReferral(offer), buyUrl: offer.buyUrl ? shopSearchUrl(shopIds.get(offer.shop), row.domain) : null }));
+          .map(offer => ({ ...plainOffer(offer, row.domain), buyUrl: offer.buyUrl ? shopSearchUrl(shopIds.get(offer.shop), row.domain) : null }));
         const mostRecent = [...(row.prices ?? []), ...list].sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
         const prices = [...new Map(mostRecent.map(offer => [offer.shop, offer])).values()]
           .sort((a, b) => a.threeYearUsd - b.threeYearUsd);
@@ -901,7 +927,10 @@ export async function serve({
       });
       const rows = decorate([...close.map(reprice), ...originals.filter(row => !close.some(variant => variant.domain === row.domain))]
         .filter(row => !seen.has(row.domain) && seen.add(row.domain)));
+      const mark = localChecks?.trademarks?.us ?? check.trademarks?.us ?? check.nameChecks?.trademarks?.us;
+      const liveMark = mark?.status === 'exact_match_found' || check.trademarks?.eu?.status === 'exact_match_found';
       const options = rows.filter(row => row.status === 'available' && !row.premium && canRecommend(row.ending, args.eligible)
+        && !(liveMark && (base || row.variant))
         && (row.domain === exact || preferenceScore(row.ending, args, { ending: true }) >= 0))
         .flatMap(row => row.prices.filter(offer => offer.buyUrl).map(offer => ({ ...offer, domain: row.domain,
           now: offer.firstPaymentUsd, total: offer.threeYearUsd })));
@@ -914,7 +943,8 @@ export async function serve({
       const exactChoice = exact ? { ...check.choice, pick: pick(options.filter(offer => offer.domain === exact), [exact]) } : choice;
       const app = localChecks?.appStore ?? check.appStore ?? check.nameChecks?.appStore;
       const play = localChecks?.googlePlay ?? check.googlePlay ?? check.nameChecks?.googlePlay;
-      const mark = localChecks?.trademarks?.us ?? check.trademarks?.us ?? check.nameChecks?.trademarks?.us;
+      const sale = exact && hit?.status === 'taken' && !owned.has(exact)
+        ? hostedSale ?? saleFrom(exact, exact === com ? domain ?? {} : exactSite ?? {}) : null;
       const cheapestSameName = pick(options.filter(offer => offer.domain.startsWith(label + '.') &&
         !offer.domain.endsWith('.com') && !offer.domain.endsWith('.ai')));
       const advice = affordableAdvice(rows, adviceContext, cheapestSameName, check.checkedAt ?? new Date().toISOString(),
@@ -924,7 +954,9 @@ export async function serve({
         ownedDomains, ranked: Boolean(context || args.budgetThreeYearUsd !== undefined || preferredFor(args).length || args.dislikes?.length), context: name || domain ? adviceContext : null, advice,
         ...(app && { appStore: { ...app, source: appleSource } }),
         ...(play && { googlePlay: { ...play, source: play.link ?? playSearchLink(check.query.name) } }),
-        ...(mark && { trademarks: { us: { ...mark, source: mark.searchUrl ?? 'https://tmsearch.uspto.gov/' } } }),
+        ...(mark && { trademarks: { ...check.trademarks, us: { ...mark, source: mark.searchUrl ?? 'https://tmsearch.uspto.gov/' } } }),
+        ...(base && localChecks && { nameChecksFor: base.name }),
+        ...(sale && { sale }),
       };
     };
   }
@@ -1011,9 +1043,16 @@ export async function serve({
 
   async function renderHostedLookup(checks, args, triage, { pending = false, reuse, enhance } = {}) {
     try {
-      const base = hostedChecks(checks, args, triage);
+      const base = hostedChecks(checks.map(value => {
+        const check = checkedReferrals(value);
+        const alternatives = check[alternativeEndings];
+        return { ...check, domains: check.domains.map(row => withPriceOffers(row, check.choice?.pick)),
+          ...(alternatives && { [alternativeEndings]: { ...alternatives,
+            domains: alternatives.domains.map(row => withPriceOffers(row, alternatives.choice?.pick)) } }) };
+      }), args, triage);
       const evidence = enhance ? await Promise.all(base.map(check => enhance(check))) : base;
-      const page = await pages(hostedResult(evidence, args, null, { pending }), args, { triage, reuse, refresh: pending });
+      const page = await pages(hostedResult(triage ? evidence : reuseVariantTrademarks(evidence), args, null, { pending }), args,
+        { triage, reuse, refresh: pending });
       if (triage && scoreLog?.enabled) {
         const scored = evidence.filter(check => Number.isInteger(check.score?.value))
           .sort((a, b) => compareScores(a.score, b.score));
@@ -1036,10 +1075,17 @@ export async function serve({
     }
     const local = () => toolResult(JSON.stringify({
       display: attributed(args.detail === 'full'
-        ? 'Use naming_brief, then send your candidates to check_batch.\n\n' + namingRecipe(input.idea)
+        ? 'Use naming_brief, then send your candidates to check_batch.\n\n' + namingRecipe(input.idea, input)
         : 'Name generation is unavailable. Use naming_brief, then send your candidates to check_batch.'),
       source: 'local', unavailable: true,
     }));
+    const { allowsName, allowsEnding } = namingDislikes(input.dislikes);
+    const role = rolePreference(input.likes);
+    if (input.proposals) {
+      input = { ...input, proposals: input.proposals.filter(proposal => typeof proposal?.name === 'string' && allowsName(proposal.name))
+        .sort((a, b) => role(b.name) - role(a.name)) };
+      if (!input.proposals.length) return local();
+    }
     if (!hosted && (!input.proposals || !context?.proposalDomains)) return local();
     const key = JSON.stringify(input);
     let job = generations.get(key);
@@ -1050,10 +1096,23 @@ export async function serve({
         const label = normalizeName(proposal?.name);
         return label ? [[label, proposal]] : [];
       }));
-      const write = (generation, pending = false, failed = false) => pages(
-        hostedResult(generatedChecks(generation, proposed), {}, generation, { pending, failed }), {},
-        { triage: true, reuse: job.page?.resultPage, refresh: pending },
-      ).then(page => { job.page = page; });
+      const write = (value, pending = false, failed = false) => {
+        const generation = checkedReferrals(value);
+        generation.names = generation.names.filter(entry => allowsName(entry.name)).map(entry => {
+          const domains = entry.domains.filter(row => allowsEnding(domainEnding(row.domain)))
+            .map(row => withPriceOffers(row, entry.domain));
+          if (!entry.domain || allowsEnding(domainEnding(entry.domain.domain))) return { ...entry, domains };
+          const options = domains.filter(row => row.status === 'available' && !row.premium && canRecommend(row.ending, input.eligible))
+            .flatMap(row => row.prices.filter(offer => offer.buyUrl && fitsBudget(offer, input)).map(offer => ({
+              ...offer, domain: row.domain, now: offer.firstPaymentUsd, total: offer.threeYearUsd,
+            })));
+          const pick = choosePick(options, { budget: input.budgetThreeYearUsd, eligible: input.eligible, allowOverCap: false });
+          return { ...entry, domains, domain: pick ?? null };
+        }).sort((a, b) => role(b.name) - role(a.name));
+        if (generation.suggestions) generation.suggestions = generation.suggestions.filter(entry => allowsName(entry.name));
+        return pages(hostedResult(generatedChecks(generation, proposed), input, generation, { pending, failed }), input,
+          { triage: true, reuse: job.page?.resultPage, refresh: pending }).then(page => { job.page = page; });
+      };
       const hasDetails = generation => generation?.stage === 'initial' && typeof generation.details?.id === 'string';
       job.initial = (async () => {
         const remote = hosted?.generate(input, AbortSignal.timeout(Math.max(1, Math.floor(timeout - 750))))
@@ -1063,7 +1122,7 @@ export async function serve({
         if (proposed.size && context?.proposalDomains) {
           const domains = await context.proposalDomains([...proposed.keys()]).catch(() => []);
           const offers = new Map(domains.flatMap(row => {
-            if (row.status !== 'available' || row.premium) return [];
+            if (row.status !== 'available' || row.premium || !allowsEnding(domainEnding(row.domain))) return [];
             const price = row.prices.find(offer => offer.buyUrl && offer.renewalUsd <= 20 && offer.threeYearUsd <= pickCapUsd);
             return price ? [[row.domain, { row, price }]] : [];
           }));
@@ -1307,7 +1366,7 @@ export async function serve({
       return;
     }
     if (typeof id !== 'string' && typeof id !== 'number') return error(null, -32600, 'Invalid request ID');
-    const reply = result => send({ id, result: fitPaidAnswer(result) });
+    const reply = result => send({ id, result });
     if (method === 'ping') return reply({});
     if (method === 'initialize') {
       if (negotiated) return error(id, -32600, 'Domain Hound is already negotiating or initialized');
@@ -1419,7 +1478,10 @@ export async function serve({
     if (exact && args.picked === true && !result.isError && result.structuredContent?.resultPage) {
       track(scoreLog?.picked(args.query, 'check_domains'));
     }
-    return reply(name === checkTool.name ? shortReply(compactCheckResult(result, args?.detail === 'full'), args) : result);
+    if (name !== checkTool.name) return reply(result);
+    const full = args?.detail === 'full';
+    const answer = shortReply(compactCheckResult(result, full), args);
+    return reply(full ? fitFullCheck(answer) : answer);
   }
 
   const lines = createInterface({ input, terminal: false, crlfDelay: Infinity });
