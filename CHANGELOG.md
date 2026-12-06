@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26
+
+- Recommend only prices observed in the last three days when any shop has one; older offers stay listed with their dates.
+
 ## 0.1.25
 
 - Refresh the local price cache from the hosted Domain Hound and keep each shop’s observation date, including when offline.

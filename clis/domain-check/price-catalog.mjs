@@ -170,6 +170,16 @@ function readBundledCatalog() {
 
 export const bundledCatalog = readBundledCatalog();
 
+// A recent price makes older prices for this ending display-only. Without one, keep the dated estimates eligible.
+export function competitivePrices(rows, now) {
+  const priced = rows.filter(row => Number.isFinite(row.firstYear));
+  const recent = priced.filter(row => {
+    const age = now - Date.parse(row.checkedAt);
+    return age >= -60_000 && age <= 3 * day;
+  });
+  return recent.length ? recent : priced;
+}
+
 // Prefer dated hosted evidence. Offline list prices for one ending, best evidence first:
 // 1. cached rows inside the eight-day window (a live refresh or a recent one);
 // 2. otherwise the bundled snapshot as a dated estimate, or older cached rows if they are at least as new.
@@ -181,8 +191,10 @@ export function datedListPrices(catalog, tld, now = new Date(), bundled = bundle
   if (catalog?.hostedRows?.has(tld)) {
     const updates = new Map(listedPrices(bundled, tld).filter(row => row.ownObservation && Date.parse(row.checkedAt) <= now)
       .map(row => [row.id, row]));
-    return listedPrices(catalog, tld).map(row => Date.parse(updates.get(row.id)?.checkedAt) > Date.parse(row.checkedAt)
-      ? updates.get(row.id) : row);
+    return listedPrices(catalog, tld).map(row => {
+      const checkout = updates.get(row.id);
+      return checkout && checkout.checkedAt.slice(0, 10) >= row.checkedAt.slice(0, 10) ? checkout : row;
+    });
   }
   const cachedAll = listedPrices(catalog, tld);
   const shippedAll = listedPrices(bundled, tld).map(row => ({ ...row, bundled: true }));

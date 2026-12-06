@@ -2,7 +2,7 @@ import { domainTier } from '../../name-context.mjs';
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { checkDomainSite } from './com-site.mjs';
 import { cachedSignals, confirmingShops } from './confirm.mjs';
-import { bundledCatalog, datedListPrices, getNameCatalog, isListPriceUsable, listedPrices, requestEndings,
+import { bundledCatalog, competitivePrices, datedListPrices, getNameCatalog, isListPriceUsable, listedPrices, requestEndings,
   supportedEndings, targetEndings } from './price-catalog.mjs';
 import { linkable, shopSearchUrl } from './prices.mjs';
 import { lookupRegistrations } from './registry.mjs';
@@ -284,7 +284,8 @@ export function applyLiveSite(registry, site) {
 
 export function listQuote(catalog, { domain, tld }, now, bundled = bundledCatalog) {
   // Data-only shops never become the listed pick or its checkout link.
-  const prices = datedListPrices(catalog, tld, now, bundled).filter(row => !row.dataOnly && linkable(row.id)).sort((a, b) =>
+  const prices = competitivePrices(datedListPrices(catalog, tld, now, bundled), now)
+    .filter(row => !row.dataOnly && linkable(row.id)).sort((a, b) =>
     a.firstYear - b.firstYear || a.renewal - b.renewal);
   // A DNS-locked list price gives way to an unlocked shop within $2 over 3 years.
   const threeYear = row => termCosts(tld, row.firstYear, row.renewal).threeYear;
