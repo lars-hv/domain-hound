@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { checkCanaryDomains, countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, summarize }
   from '../../scripts/canary.mjs';
-import { datedListPrices, loadPriceCatalog } from './price-catalog.mjs';
+import { datedListPrices, loadPriceCatalog, refreshHostedPrices } from './price-catalog.mjs';
 
 const now = new Date('2026-11-24T06:17:00Z');
 const checkedAt = now.toISOString();
@@ -18,38 +18,57 @@ test('the daily domain check consumes a hosted snapshot and preserves the observ
   t.after(() => rm(folder, { recursive: true, force: true }));
   const directory = pathToFileURL(folder + sep);
   const now = new Date('2026-12-06T12:00:00Z');
-  const checkedAt = '2026-12-05T00:00:00Z';
+  const checkedAt = '2026-12-05T00:00:00.000Z';
   let catalogRequests = 0;
   const options = { directory, now, cachedOnly: true, resolveNs: async () => [], queryWhois: async () => '',
     fetcher: async () => new Response(null, { status: 404 }),
     catalogFetcher: async (url, init) => {
       catalogRequests++;
-      const { pathname, searchParams } = new URL(url);
-      const rows = endings => endings.map(ending => ({ domain: 'houndpricecatalogprobe.' + ending, ending,
-        prices: [{ shop: 'Dynadot', firstYearUsd: 17, renewalUsd: 21, checkedAt },
-          { shop: 'Gandi', firstYearUsd: 1, renewalUsd: 2, checkedAt: '2026-11-20', buyUrl: null }] }));
-      if (pathname === '/v1/check') {
-        assert.equal(searchParams.get('name'), 'houndpricecatalogprobe');
-        return Response.json({ priceSnapshot: { checkedAt: now.toISOString() },
-          domains: rows(['com', 'ai', 'app', 'dev', 'io', 'co', 'tech']) });
-      }
-      assert.equal(pathname, '/mcp');
-      const { name, arguments: args } = JSON.parse(init.body).params;
-      assert.equal(name, 'domainhound_check_domains');
-      assert.deepEqual(args.names, ['houndpricecatalogprobe']);
-      assert.ok(args.endings.includes('si'));
-      return Response.json({ result: { structuredContent: { results: rows(args.endings) } } });
+      const { pathname, search } = new URL(url);
+      assert.equal(pathname, '/v1/prices');
+      assert.equal(search, '');
+      assert.equal(init.method ?? 'GET', 'GET');
+      assert.equal(init.body, undefined);
+      const rows = registryEndings.flatMap(ending => [
+        { shop: 'dynadot', ending, firstYear: 17, renewal: 21, transfer: 19, checkedAt,
+          source: 'https://registrar.example/pricing' },
+        { shop: 'gandi', ending, firstYear: 1, renewal: 2, checkedAt: '2026-11-20T00:00:00.000Z',
+          source: 'https://prices.example/pricing' },
+      ]);
+      return Response.json({ version: 1, currency: 'USD', rows });
     },
   };
   const listCheck = async options => (await checkCanaryDomains(label, options)).find(row => row.source === 'check_domains list prices');
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
   const cached = await loadPriceCatalog({ directory, now });
   assert.ok(datedListPrices(cached, 'sh', now).some(row => row.bundled));
+  const dynadot = datedListPrices(cached, 'com', now).find(row => row.id === 'dynadot');
+  assert.equal(dynadot.checkedAt, checkedAt);
+  assert.equal(dynadot.transfer, 19);
+  assert.equal(dynadot.source, 'https://registrar.example/pricing');
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
-  assert.equal(catalogRequests, 2);
+  assert.equal(catalogRequests, 1);
   const later = { ...options, now: new Date('2026-12-10T12:00:00Z'), catalogFetcher: async () => { throw new Error('offline'); } };
   assert.deepEqual(await listCheck(later), { source: 'check_domains list prices', ok: false, priceListDate: '2026-12-05',
     detail: 'priced 12 of 12 endings; list date 2026-12-05' });
+});
+
+test('a later feed cannot roll cached observations back and a newer not-sold row removes its offer', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'hound-price-feed-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const directory = pathToFileURL(folder + sep);
+  const com = { shop: 'spaceship', ending: 'com', firstYear: 9, renewal: 11,
+    checkedAt: '2026-12-06T00:00:00.000Z', source: 'https://registrar.example/pricing' };
+  const feed = (at, row) => refreshHostedPrices({ directory, now: new Date(at),
+    catalogFetcher: () => Response.json({ version: 1, currency: 'USD', rows: [row] }) });
+  await feed('2026-12-06T01:00Z', com);
+  const later = new Date('2026-12-06T08:00Z');
+  await feed(later, { ...com, firstYear: 20, checkedAt: '2026-12-05T09:00:00.000Z' });
+  assert.equal(datedListPrices(await loadPriceCatalog({ directory, now: later }), 'com', later)[0].firstYear, 9);
+  const afternoon = new Date('2026-12-06T16:00Z');
+  await feed(afternoon, { shop: com.shop, ending: com.ending, source: com.source, status: 'not sold',
+    checkedAt: '2026-12-06T10:00:00.000Z' });
+  assert.deepEqual(datedListPrices(await loadPriceCatalog({ directory, now: afternoon }), 'com', afternoon), []);
 });
 
 test('the canary uses an 18-letter random name and refuses its 70th request while spacing Google hosts', async () => {

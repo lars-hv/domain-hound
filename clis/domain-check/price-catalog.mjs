@@ -23,8 +23,6 @@ const filename = 'prices.json';
 const day = 86_400_000;
 const hostedFilename = 'hosted-prices.json';
 const hostedInterval = 6 * 60 * 60_000;
-const catalogProbe = 'houndpricecatalogprobe';
-const hostedGroups = [targetEndings, requestEndings.slice(0, 10), [...requestEndings.slice(10), 'inc']];
 const hostedShops = ['spaceship', 'dynadot', 'porkbun', 'namecheap', 'cloudflare', 'gandi'];
 const primaryShops = ['spaceship', 'porkbun', 'dynadot'];
 // Registrars priced only from the checked snapshot, never fetched at run time. Cloudflare's standard registration and
@@ -75,21 +73,11 @@ export async function loadCachedCatalog(directory = cacheDir) {
   return validCatalog(value) ? value : null;
 }
 
-// Read standard offers from the same public routes as the domain checker. The lookup sends a fixed
-// synthetic label and never the user's query. Only catalog amounts and observation dates go into the cache.
-async function readHostedPrices(fetcher, group, now, test) {
-  const defaults = group === targetEndings;
-  const url = new URL(defaults ? '/v1/check' : '/mcp', hostedBase);
-  if (defaults) url.search = new URLSearchParams({ name: catalogProbe, play: 'cache' }).toString();
-  const headers = { 'X-Domain-Hound-Client': 'mcp/' + packageJson('package.json').version,
-    ...(test && { 'X-Domain-Hound-Test': '1' }),
-    ...(defaults ? {} : { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': '2025-06-18' }) };
-  const body = defaults ? undefined : JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-    name: 'domainhound_check_domains', arguments: { names: [catalogProbe], endings: group, detail: 'full' },
-  } });
-  const response = await fetcher(url, { headers, signal: AbortSignal.timeout(8000), redirect: 'error', credentials: 'omit',
-    ...(body && { method: 'POST', body }) });
+// A single public catalog read carries no candidate name and does no registry work.
+async function readHostedPrices(fetcher, now, test) {
+  const url = new URL('/v1/prices', hostedBase);
+  const response = await fetcher(url, { signal: AbortSignal.timeout(8000), redirect: 'manual', credentials: 'omit',
+    ...(test && { headers: { 'X-Domain-Hound-Test': '1' } }) });
   if (!response.ok) {
     await response.body?.cancel();
     return [403, 429].includes(response.status)
@@ -97,38 +85,47 @@ async function readHostedPrices(fetcher, group, now, test) {
       : {};
   }
   const data = await response.json();
-  const rows = defaults ? data.domains : data.result?.structuredContent?.results;
-  if (!Array.isArray(rows)) return {};
-  return { rows: Object.fromEntries(rows.filter(row => group.includes(row.ending) && row.domain === catalogProbe + '.' + row.ending
-    && !row.premium && row.priceShown !== false).map(row => [row.ending, [...(row.prices ?? []), ...(row.morePrices ?? [])]
-    .flatMap(price => {
-      const id = hostedShops.find(id => shops[id].name === price.shop);
-      if (!id || !validDate(price.checkedAt) || Date.parse(price.checkedAt) > now ||
-          ![price.firstYearUsd, price.renewalUsd].every(amount => Number.isFinite(amount) && amount >= 0.5 && amount <= 5000)) return [];
-      return [{ id, shop: price.shop, firstYear: price.firstYearUsd, renewal: price.renewalUsd, checkedAt: price.checkedAt,
-        ...(price.buyUrl === null && { dataOnly: true }) }];
-    })]).filter(([, prices]) => prices.length)) };
+  if (data?.version !== 1 || data.currency !== 'USD' || !Array.isArray(data.rows)) return {};
+  const rows = {};
+  const saneAmount = value => Number.isFinite(value) && value >= 0.5 && value <= 5000;
+  for (const row of data.rows) {
+    const id = row?.shop;
+    if (!hostedShops.includes(id) || !supportedEndings.includes(row.ending) || !validDate(row.checkedAt) ||
+      Date.parse(row.checkedAt) > now || typeof row.source !== 'string' || !URL.canParse(row.source)) continue;
+    const source = new URL(row.source);
+    if (source.protocol !== 'https:' || source.username || source.password) continue;
+    const details = { id, shop: shops[id].name, checkedAt: row.checkedAt, source: row.source };
+    if (row.status === 'not sold') {
+      (rows[row.ending] ??= []).push({ ...details, status: row.status });
+    } else if (row.status === undefined && saneAmount(row.firstYear) && saneAmount(row.renewal)) {
+      (rows[row.ending] ??= []).push({ ...details, firstYear: row.firstYear, renewal: row.renewal,
+        ...(saneAmount(row.transfer) && { transfer: row.transfer }), ...(id === 'gandi' && { dataOnly: true }) });
+    }
+  }
+  return Object.keys(rows).length ? { rows } : {};
+}
+
+function hostedAttempt(cache) {
+  return cache?.attemptAt ?? Math.max(...Object.values(cache?.attempts ?? {}));
 }
 
 export async function refreshHostedPrices({ directory = cacheDir, now = new Date(), catalogFetcher = globalThis.fetch,
-  endings = supportedEndings, env = process.env } = {}) {
+  env = process.env } = {}) {
   const saved = await readCache(directory, hostedFilename);
   const rows = { ...saved?.rows };
-  const attempts = { ...saved?.attempts };
-  let blockedUntil = saved?.blockedUntil ?? 0;
-  if (blockedUntil > now) return Object.keys(rows).length > 0;
-  for (const [index, group] of hostedGroups.entries()) {
-    const age = now - (attempts[index] ?? -Infinity);
-    if (!group.some(ending => endings.includes(ending)) || (age >= 0 && age < hostedInterval)) continue;
-    attempts[index] = now.getTime();
-    const reply = await readHostedPrices(catalogFetcher, group, now, env.DOMAIN_HOUND_TEST === '1').catch(() => ({}));
-    Object.assign(rows, reply.rows);
-    if (reply.blockedUntil) {
-      blockedUntil = reply.blockedUntil;
-      break;
+  const blockedUntil = saved?.blockedUntil ?? 0;
+  const age = now - hostedAttempt(saved);
+  if (blockedUntil > now || (age >= 0 && age < hostedInterval)) return Object.keys(rows).length > 0;
+  const reply = await readHostedPrices(catalogFetcher, now, env.DOMAIN_HOUND_TEST === '1').catch(() => ({}));
+  for (const [ending, incoming] of Object.entries(reply.rows ?? {})) {
+    const offers = new Map(rows[ending]?.map(row => [row.id, row]));
+    for (const row of incoming) {
+      const previous = offers.get(row.id);
+      if (!previous || Date.parse(row.checkedAt) > Date.parse(previous.checkedAt)) offers.set(row.id, row);
     }
+    rows[ending] = [...offers.values()];
   }
-  await writeCache(directory, hostedFilename, { rows, attempts, blockedUntil }).catch(() => {});
+  await writeCache(directory, hostedFilename, { rows, attemptAt: now.getTime(), blockedUntil: reply.blockedUntil ?? 0 }).catch(() => {});
   return Object.keys(rows).length > 0;
 }
 
@@ -136,7 +133,7 @@ export async function loadPriceCatalog({ directory = cacheDir, now = new Date() 
   const [saved, hosted] = await Promise.all([loadCachedCatalog(directory), readCache(directory, hostedFilename)]);
   const hostedRows = new Map(Object.entries(hosted?.rows ?? {}).map(([ending, rows]) =>
     [ending, rows.filter(row => Date.parse(row.checkedAt) <= now)]).filter(([, rows]) => rows.length));
-  return hostedRows.size ? { ...saved, hostedRows, hostedAttempts: hosted.attempts,
+  return hostedRows.size ? { ...saved, hostedRows, hostedAttemptAt: hostedAttempt(hosted),
     checkedAt: [...hostedRows.values()].flat().map(row => row.checkedAt).sort().at(-1) } : saved;
 }
 
@@ -235,7 +232,8 @@ export async function getNameCatalog({ directory = cacheDir, now = new Date(), s
   const saved = await loadPriceCatalog({ directory, now });
   if (cachedOnly) return saved;
   if (saved?.hostedRows) {
-    if (hostedGroups.some((_, index) => now - (saved.hostedAttempts?.[index] ?? -Infinity) >= hostedInterval)) {
+    const age = now - saved.hostedAttemptAt;
+    if (age < 0 || age >= hostedInterval) {
       void Promise.resolve().then(() => scheduleRefresh(directory)).catch(() => {});
     }
     return saved;
@@ -260,7 +258,7 @@ export async function getNameCatalog({ directory = cacheDir, now = new Date(), s
 }
 
 export function listedPrices(catalog, tld) {
-  if (catalog?.hostedRows?.has(tld)) return catalog.hostedRows.get(tld);
+  if (catalog?.hostedRows?.has(tld)) return catalog.hostedRows.get(tld).filter(row => row.status !== 'not sold');
   const sources = sourcesOf(catalog);
   const rowFor = id => {
     const source = sources[id];

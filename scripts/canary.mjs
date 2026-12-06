@@ -152,7 +152,7 @@ export function summarize(checks, { checkedAt, requests, refused = 0, limit = re
 }
 
 export async function checkCanaryDomains(label, options) {
-  await refreshHostedPrices({ ...options, endings: registryEndings, catalogFetcher: options.catalogFetcher ?? options.fetcher });
+  await refreshHostedPrices({ ...options, catalogFetcher: options.catalogFetcher ?? options.fetcher });
   const result = await agentResult([label, 'google.com'], { ...options, cachedOnly: true, endings: registryEndings })
     .catch(error => ({ error: error.message }));
   return registryChecks(result, label, { now: options.now });

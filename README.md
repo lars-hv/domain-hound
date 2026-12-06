@@ -205,7 +205,7 @@ Quotes, transfer quotes, DNS plans, order and transfer claims and receipts stay 
 
 Hosted checks send the name or domain to Domain Hound. A hosted naming round sends its brief, proposals and conversation notes to
 Domain Hound and Cloudflare Workers AI. Set `DOMAIN_HOUND_LOCAL=1` for local lookups. Local lookups share candidates
-with public evidence sources. The shared price refresh uses a fixed synthetic name and sends no user query. Clicking a results link sends the name in that link.
+with public evidence sources. The shared price refresh reads the public dated price feed without sending a name or search query. Clicking a results link sends the name in that link.
 
 | Host or service | What the lookup sends |
 | --- | --- |
