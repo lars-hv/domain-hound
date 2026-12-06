@@ -1,4 +1,4 @@
-import { dnsNeed, shopSearchUrl, shops } from './clis/domain-check/prices.mjs';
+import { dnsNeed, priceDayIso, shopSearchUrl, shops } from './clis/domain-check/prices.mjs';
 import { isSearchLink, nameCheckLines } from './clis/domain-check/google-search.mjs';
 import { canRecommend, choosePick, comparePicks, eligibilityNeed, lowestTotal, lowestUpfront, normalizeName, premiumRisk, qualityRank,
   unicodeName } from './clis/domain-check/name-search.mjs';
@@ -123,20 +123,23 @@ function priceText(price) {
 }
 
 function priced(ending, price) {
-  return ending + ' ' + (price?.now == null ? 'price at shop' : priceText(price));
+  const date = priceDayIso(price?.priceAt);
+  return ending + ' ' + (price?.now == null ? 'price at shop' : priceText(price) + (date ? ' (list price from ' + date + ')' : ''));
 }
 
 // "Best value: lanternbay.com, $30.84 over 3 years" (the lowest total of the payments due in three years).
 function bestValueLine(domain, price) {
   const value = threeYears(price);
   if (!value) return '';
+  const date = priceDayIso(price.priceAt);
   return 'Best value: ' + shown(domain) + ', ' + money(value.total) + ' over 3 years'
-    + (value.years > 3 ? ' (covers ' + value.years + ' years)' : '');
+    + (value.years > 3 ? ' (covers ' + value.years + ' years)' : '')
+    + (date ? ' (list price from ' + date + ')' : '');
 }
 
 // The date of the oldest list price shown, e.g. "list price from 2026-11-25".
-function listDate(result) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(result.priceListDate ?? '') ? result.priceListDate : null;
+function listDate(result, price) {
+  return priceDayIso(price?.priceAt) ?? priceDayIso(result.priceListDate);
 }
 
 const clock = value => /^\d{2}:\d{2}$/.test(value ?? '') ? ' ' + value + ' UTC' : '';
@@ -170,7 +173,7 @@ function exactDisplay(result) {
     const resale = row.resale?.includes(ending) ? ' The owner may list it for resale.' : '';
     // The ending's standard list price, labelled as a benchmark: this name is not for sale at it.
     const standard = result.listPrices?.[ending];
-    const date = listDate(result);
+    const date = listDate(result, standard);
     const showBenchmark = standard?.now != null && !notEligible && (ending === 'ai' || !premiumRisk(domain));
     const term = standard?.term ?? 1;
     const renewal = ending === 'ai' && standard?.renew != null
@@ -200,7 +203,7 @@ function exactDisplay(result) {
     const link = safeLink(best?.buyUrl, domain) ?? templateLink(result.buyUrlTemplate, shop, domain);
     const term = offer.term > 1 ? ' for ' + offer.term + ' years' : '';
     const live = !notEligible && !confirmed && result.liveCheck?.domain === domain ? liveCheckLine(result) : '';
-    const date = listDate(result);
+    const date = listDate(result, offer);
     const ratio = jumpRatio(offer);
     const checkout = notEligible ?? (link ? link + (shop ? ' at ' + md(shop) : '') : '—');
     const lines = [
@@ -233,7 +236,7 @@ function exactDisplay(result) {
   }
   const live = result.liveCheck?.domain === domain ? liveCheckLine(result, !link) : '';
   const estimate = result.listPrices?.[ending];
-  const date = listDate(result);
+  const date = listDate(result, estimate);
   const hasEstimate = estimate?.now != null && date && !premiumRisk(domain);
   // DNS is a likelihood only; the registry or the shop settles it.
   const likely = row.likely_free?.includes(ending) ? ' Possibly available (DNS), confirm at shop.'
@@ -242,7 +245,7 @@ function exactDisplay(result) {
   return ['**' + name + ': not settled.** The registry did not settle it' + (why ? ' (' + md(why) + ')' : '') + '.' + likely
     + ' Check at shop' + (link ? ': ' + link : '') + '.' + risk + (hasEstimate || risk ? '' : ' No price yet.') + checked,
     ...(hasEstimate ? [
-      priced('.' + ending, estimate) + ' at ' + md(estimate.shop) + ' (USD ex. VAT, list price from ' + date + ').',
+      '.' + ending + ' ' + priceText(estimate) + ' at ' + md(estimate.shop) + ' (USD ex. VAT, list price from ' + date + ').',
       ...eligibility,
     ] : []),
     ...(live ? [live] : []), ...tail].join('\n');
@@ -261,8 +264,10 @@ function freeLines(row, listPrices, level, eligible) {
     const own = option.now != null;
     if (!own && level >= 2) return '- ' + domain;
     const quote = own ? option : listPrices[option.d];
-    const listed = jumpRatio(quote) ? ' (list price)' : ' list price';
-    const tag = option.s === 'ok' ? ' ✓ ' + priceLabel(option, option.shop) : level >= 1 || quote?.now == null ? '' : listed;
+    const date = priceDayIso(quote?.priceAt);
+    const listed = 'list price' + (date ? ' from ' + date : '');
+    const tag = option.s === 'ok' ? ' ✓ ' + priceLabel(option, option.shop)
+      : quote?.now == null || (level >= 1 && !date) ? '' : jumpRatio(quote) ? ' (' + listed + ')' : ' ' + listed;
     const dns = quote?.now != null && dnsNeed(quote.shop) ? ' (' + dnsNeed(quote.shop).toLowerCase() + ')' : '';
     return '- ' + domain + ' ' + (quote?.now == null ? 'price at shop' : priceText(quote)) + tag + dns;
   });
@@ -282,14 +287,16 @@ function groupRows(rows, linesFor) {
 
 // For one bare name, the shared pick rule: the pick, then the cheapest first payment and the best three-year value
 // among the endings this buyer can register, each only when it is not the pick.
-function choiceLines(row, listPrices, eligible, preferred = []) {
+function choiceLines(row, listPrices, eligible, preferred = [], templates, best) {
   const free = (row.free ?? []).flatMap(option => {
     const domain = option.d.includes('.') ? option.d : row.name + '.' + option.d;
     const ending = suffix(domain);
     if (option.s === 'prem' || option.prem || premiumRisk(domain) || ineligible(ending, eligible)
       || (preferred.length && !preferred.includes(ending))) return [];
     const price = option.now != null ? option : listPrices[option.d];
-    return [{ domain, price, now: price?.now ?? null, total: threeYears(price)?.total ?? null }];
+    const buyUrl = (best?.domain === domain && safeLink(best.buyUrl, domain)) || templateLink(templates, price?.shop, domain);
+    return [{ domain, price, buyUrl, now: price?.now ?? null, renew: price?.renew ?? null,
+      renewalJump: price?.jump, total: threeYears(price)?.total ?? null }];
   });
   const rank = option => qualityRank(option.domain, preferred, eligible);
   const pick = choosePick(free, { requested: preferred, eligible });
@@ -320,7 +327,7 @@ export function checkDisplay(result, level = 0, purchase = false, preferred = []
     .map(d => priced('.' + d, listPrices[d])).join(' · ');
   const lines = [
     '**Domain check, ' + rows.length + (rows.length === 1 ? ' name' : ' names') + '** (USD ex. VAT, today/renewal; '
-      + 'list prices' + (listDate(result) ? ' from ' + listDate(result) : '') + ' unless ✓ confirmed at a shop'
+      + 'list prices unless ✓ confirmed at a shop'
       + '; 2y = two-year payments)',
   ];
   if (shared) lines.push('Standard prices: ' + shared);
@@ -354,7 +361,7 @@ export function checkDisplay(result, level = 0, purchase = false, preferred = []
   }
   for (const [reason, endings] of reasons) lines.push(endings.join(', ') + ' — ' + md(reason) + '.');
   if (result.complete === false) lines.push('Some checks did not finish in time; check those at a shop.');
-  if (rows.length === 1) lines.push(...choiceLines(rows[0], listPrices, eligible, preferred));
+  if (rows.length === 1) lines.push(...choiceLines(rows[0], listPrices, eligible, preferred, result.buyUrlTemplate, result.best));
   const best = result.best;
   const link = best && safeLink(best.buyUrl, best.domain);
   if (link) {
@@ -409,7 +416,7 @@ function eligiblePick(row, prices, eligible, preferred = []) {
   const options = free.flatMap(ending => {
     const quote = row.own?.[ending] ?? prices?.[ending];
     if (quote?.now == null) return [];
-    return [{ ending, domain: 'x.' + ending, now: quote.now, renew: quote.renew ?? null, term: quote.term ?? null,
+    return [{ ending, domain: 'x.' + ending, now: quote.now, renew: quote.renew ?? null, term: quote.term ?? null, priceAt: quote.priceAt,
       total: threeYears(quote)?.total ?? null }];
   });
   return choosePick(options, { requested: preferred, eligible });
@@ -420,7 +427,7 @@ function eligiblePick(row, prices, eligible, preferred = []) {
 export function topPicks(result, preferred = []) {
   const rows = (result.names ?? []).filter(Boolean);
   const prices = result.prices ?? {};
-  const pickFields = found => found && { ending: found.ending, now: found.now, renew: found.renew, term: found.term };
+  const pickFields = found => found && { ending: found.ending, now: found.now, renew: found.renew, term: found.term, priceAt: found.priceAt };
   const picks = (Array.isArray(result.top) ? result.top : []).filter(Boolean).slice(0, 3).map(pick => {
     if (pick.ending || pick.domain) return pick;
     const found = pickFields(eligiblePick(rows.find(row => row.name === pick.name), prices, result.eligible, preferred));
@@ -485,8 +492,7 @@ export function triageDisplay(result, prior, { short = false, compact = false, p
   lines.push(prior ? '**Name screen** (USD ex. VAT, estimates)' :
     '**Name screen** (USD ex. VAT; list prices, the shop shows the final price; 2y = each payment covers two years)');
   if (result.eligibility) lines.push(eligibilityLine(result));
-  const checkoutHeading = prior ? 'Cheapest eligible / checkout' : 'Checkout';
-  lines.push('', '| Name | Verdict and reason | Available endings, one per line, today/renewal | ' + checkoutHeading + ' | Search checks |',
+  lines.push('', '| Name | Verdict and reason | Available endings, one per line, today/renewal | Checkout | Search checks |',
     '|---|---|---|---|---|');
   for (const row of rows) {
     const base = label(row.name);
@@ -771,7 +777,7 @@ export function triageText(result, prior, { purchase = false, preferred } = {}) 
     fields.prices = Object.fromEntries(Object.entries(fields.prices ?? {}).filter(([ending, quote]) => {
       const listed = prior.listPrices?.[ending];
       return newlyFree.has(ending) || !listed || quote.now !== listed.now || quote.renew !== listed.renew ||
-        (quote.term ?? 1) !== (listed.term ?? 1) || Boolean(quote.jump) !== Boolean(listed.jump);
+        (quote.term ?? 1) !== (listed.term ?? 1) || Boolean(quote.jump) !== Boolean(listed.jump) || quote.priceAt !== listed.priceAt;
     }));
     text = serialize();
   }

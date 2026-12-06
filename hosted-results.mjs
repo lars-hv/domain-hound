@@ -1,5 +1,6 @@
 import { attributed, md } from './display.mjs';
-import { canRecommend, choosePick, normalizeName } from './clis/domain-check/name-search.mjs';
+import { canRecommend, cheapestOffer, choosePick, normalizeName } from './clis/domain-check/name-search.mjs';
+import { priceDayIso } from './clis/domain-check/prices.mjs';
 import { compareScores, scoreEligible, scoreHandles, scoreName } from './clis/domain-check/name-score.mjs';
 import { relevantClasses } from './clis/domain-check/triage-sources.mjs';
 import { handleLabel } from './clis/domain-check/handles.mjs';
@@ -96,16 +97,19 @@ export const showsPaidLink = check => (check?.domains ?? []).some(row => row.sta
 
 function priceLine(offer, cheapest, domain) {
   const term = offer.minimumYears > 1 ? ' · ' + money(offer.firstPaymentUsd) + ' upfront for ' + offer.minimumYears + ' years' : '';
-  return link(offer.shop, buyLink(offer, domain).url) + (cheapest ? ' (cheapest over three years)' : '') + ' · '
+  const date = priceDayIso(offer.checkedAt);
+  return link(offer.shop, buyLink(offer, domain).url) + (cheapest ? ' (cheapest upfront)' : '') + ' · '
     + money(offer.firstYearUsd) + ' first year · ' + money(offer.renewalUsd) + ' yearly renewal · '
     + money(offer.threeYearUsd) + ' over three years' + term
     + (offer.needsCloudflareDns ? ' · requires Cloudflare DNS' : '')
-    + (offer.checkedAt && offer.source && !referralLike(offer.source) ? ' · ' + link(offer.checkedAt.slice(0, 10), offer.source) : '');
+    + (date ? ' · price checked ' + link(date, referralLike(offer.source) ? null : offer.source) : '');
 }
 
 export function pickLine(pick) {
   if (pick.owned) return 'You own ' + md(pick.domain) + '.';
-  return 'The Hound’s pick is ' + md(pick.domain) + ' at ' + md(pick.shop) + ' for ' + money(pick.threeYearUsd) + ' over three years.';
+  const date = priceDayIso(pick.checkedAt);
+  return 'The Hound’s pick is ' + md(pick.domain) + ' at ' + md(pick.shop) + ' for ' + money(pick.threeYearUsd) + ' over three years.'
+    + (date ? ' Price checked ' + date + '.' : '');
 }
 
 // disclose adds the referral disclosure under a paid price line; a caller that adds it once for many checks passes false.
@@ -121,11 +125,13 @@ export function checkLines(check, pending, { local = false, includePick = true, 
         ...(score.reasons ?? []).map(md)] : []),
     ...(pick && includePick ? [pickLine(pick)] : []),
     ...domains.filter(row => row.status === 'owned').map(row => 'Yours · ' + md(row.domain)),
-    ...domains.filter(row => row.status === 'available').flatMap(row => [
-      'Available · ' + md(row.domain),
-      ...(row.prices?.length ? row.prices.map((offer, index) => priceLine(offer, !local && index === 0, row.domain)) : ['Check the price at the shop.']),
-      ...(local && row.confirmed ? ['Confirmed at the shop.'] : []),
-    ]),
+    ...domains.filter(row => row.status === 'available').flatMap(row => {
+      const prices = row.prices ?? [];
+      const cheapest = !local && cheapestOffer(prices);
+      return ['Available · ' + md(row.domain),
+        ...(prices.length ? prices.map(offer => priceLine(offer, offer === cheapest, row.domain)) : ['Check the price at the shop.']),
+        ...(local && row.confirmed ? ['Confirmed at the shop.'] : [])];
+    }),
     ...(disclose && showsPaidLink(check) ? [referralDisclosure] : []),
     ...(taken.length ? ['Taken · ' + taken.map(md).join(', ') + '. '
       + link('Watch', 'https://domainhound.dev/watch/?domain=' + encodeURIComponent(taken[0]))
@@ -198,6 +204,14 @@ export function visibleChecks(checks, args, generation) {
 }
 
 export function hostedResult(checks, args, generation, { pending = false, failed = false, checkedAt } = {}) {
+  checks = checks.map(check => {
+    if (!Object.hasOwn(check.choice ?? {}, 'cheapest')) return check;
+    const prices = check.domains.filter(row => row.status === 'available' && !row.premium && canRecommend(row.ending, args.eligible)
+      && (check.query.exactDomain || !args.endings?.length || args.endings.includes(row.ending)))
+      .flatMap(row => row.prices.map(offer => ({ ...offer, domain: row.domain })))
+      .filter(offer => args.budget == null || offer.firstPaymentUsd <= args.budget);
+    return { ...check, choice: { ...check.choice, cheapest: cheapestOffer(prices) ?? null } };
+  });
   const shown = visibleChecks(checks, args, generation);
   const warnings = checks.filter(check => !shown.includes(check) && usTrademark(check)?.status === 'exact_match_found')
     .flatMap(check => trademarkLines(check, pending));
@@ -215,7 +229,7 @@ export function hostedResult(checks, args, generation, { pending = false, failed
     ...(failed ? ['The remaining checks did not finish.'] : []),
     ...(generation?.question && !pending ? [md(generation.question)] : []),
     ...((generation?.priceSnapshot ?? checks[0]?.priceSnapshot)?.checkedAt
-      ? ['Dated list prices in USD before tax · ' + md((generation?.priceSnapshot ?? checks[0].priceSnapshot).checkedAt.slice(0, 10))] : []),
+      ? ['List prices in USD before tax.'] : []),
   ];
   const names = checks.map(check => {
     const key = row => row.variant ? row.domain : row.ending;

@@ -120,10 +120,18 @@ export function lowestTotal(options, rank = option => qualityRank(option.domain)
     || (a.now ?? Infinity) - (b.now ?? Infinity) || rank(a) - rank(b) || a.domain.localeCompare(b.domain))[0];
 }
 
-// The cheapest upfront payment; quality breaks a tie.
+// The cheapest upfront payment among offers with checkout and a known renewal that does not jump.
 export function lowestUpfront(options, rank = option => qualityRank(option.domain)) {
-  return options.filter(option => known(option.now)).sort((a, b) => cents(a.now) - cents(b.now) || rank(a) - rank(b)
-    || a.domain.localeCompare(b.domain))[0];
+  return options.filter(option => option.buyUrl && known(option.now) && known(option.renew)
+    && !option.renewalJump && option.renew <= 2 * option.now).sort((a, b) => cents(a.now) - cents(b.now) || rank(a) - rank(b)
+    || (a.domain ?? '').localeCompare(b.domain ?? ''))[0];
+}
+
+// Hosted offers already carry the full amount due at checkout, including multi-year minimums.
+export function cheapestOffer(prices) {
+  return lowestUpfront(prices.map(offer => ({ ...offer, offer, now: offer.firstPaymentUsd,
+    renew: offer.renewalPaymentUsd ?? (offer.renewalUsd == null ? null : offer.renewalUsd * (offer.minimumYears ?? 1)) })),
+  option => option.domain ? qualityRank(option.domain) : 0)?.offer;
 }
 
 // Across names, prefer quality inside the cap and the lowest three-year total above it.

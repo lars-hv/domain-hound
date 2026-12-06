@@ -262,7 +262,7 @@ const generateTool = {
   name: 'domainhound_generate_names',
   description: 'Use this when the client cannot write name candidates itself or wants extra inspiration. '
     + 'It asks the hosted naming service for names and checks on them. It uses the same naming brief as the host-written route.',
-  annotations: { title: 'Generate extra name ideas', ...searchAnnotations, idempotentHint: false },
+  annotations: { title: 'Generate extra name ideas', ...searchAnnotations, readOnlyHint: false, idempotentHint: false },
   inputSchema: { ...namingTool.inputSchema, required: ['idea'], properties: { ...namingTool.inputSchema.properties, detail: detailSchema } },
 };
 

@@ -464,7 +464,7 @@ test('agent checks all ten endings for 20 names and keeps the priced output unde
   assert.deepEqual(result.names[0].resale, ['io']);
   assert.ok(result.names[0].free.some(row => row.d === 'so'));
   assert.ok(Buffer.byteLength(JSON.stringify(result)) + 1 < 8000);
-  assert.deepEqual(result.listPrices.ai, { now: 16, renew: 38, y3: 54, term: 2, jump: true, shop: 'Dynadot' });
+  assert.deepEqual(result.listPrices.ai, { now: 16, renew: 38, y3: 54, term: 2, jump: true, shop: 'Dynadot', priceAt: '2026-11-24' });
   for (const { free } of result.names) {
     const prices = free.map(row => [qualityRank('x.' + row.d), row.now ?? result.listPrices[row.d].now]);
     assert.deepEqual(prices, prices.toSorted(([aRank, aNow], [bRank, bNow]) => aRank - bRank || aNow - bNow));

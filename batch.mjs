@@ -1,4 +1,5 @@
 import { canRecommend, domainEnding, normalizeName, preferUnlocked, validEligibility } from './clis/domain-check/name-search.mjs';
+import { priceDayIso } from './clis/domain-check/prices.mjs';
 import { businessFit, businessWords } from './name-context.mjs';
 import { md } from './display.mjs';
 import { fitsBudget, hostContext, marketEndings, preferenceScore, usMarket, validateHostContext } from './host-context.mjs';
@@ -159,8 +160,9 @@ export function batchAnswer({ picks }, { link } = {}) {
     const offer = entry.domain.prices[0];
     const now = offer?.firstPaymentUsd ?? offer?.firstYearUsd;
     const renew = offer?.renewalUsd;
+    const date = priceDayIso(offer?.checkedAt);
     const price = entry.domain.status === 'owned' ? 'Already yours'
-      : usd(now) + (Number.isFinite(renew) ? ' / ' + usd(renew) + '/yr' : '') + ' (' + cell(offer.shop) + ')';
+      : usd(now) + (Number.isFinite(renew) ? ' / ' + usd(renew) + '/yr' : '') + ' (' + cell(offer.shop) + (date ? ', ' + date : '') + ')';
     const checks = entry.found.length ? 'Near miss: ' + entry.found[0] : entry.clear.length ? entry.clear.join(' · ')
       : entry.domain.status === 'owned' ? 'owned' : 'domain free';
     return [cell(entry.name), ...(withWhy ? [shortWhy(entry.why) || ' '] : []), cell(entry.domain.domain), price, checks];

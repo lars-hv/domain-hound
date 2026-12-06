@@ -67,7 +67,7 @@ test('by default an exact free domain needs no browser and labels its list price
   assert.equal(result.best, undefined);
   assert.equal(result.liveCheck, undefined);
   assert.deepEqual(result.names, [{ name: 'example.me',
-    free: [{ d: 'me', s: 'nc', now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot' }] }]);
+    free: [{ d: 'me', s: 'nc', now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot', priceAt: '2026-11-24' }] }]);
   const lines = JSON.parse(checkText(result)).display.split('\n');
   assert.equal(lines[0], '**example.me is available.** The registry shows it available; the price is a list price from 2026-11-24, not a shop quote.'
     + ' Checked 2026-11-24 12:00 UTC.');
@@ -83,7 +83,7 @@ test('with the explicit confirm flag and no Playwright, an exact free domain kee
   assert.equal(result.complete, true);
   assert.equal(result.best, undefined);
   assert.deepEqual(result.names, [{ name: 'example.me',
-    free: [{ d: 'me', s: 'nc', now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot' }] }]);
+    free: [{ d: 'me', s: 'nc', now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot', priceAt: '2026-11-24' }] }]);
   assert.deepEqual(result.liveCheck, { domain: 'example.me', status: 'check-at-shop', reason: 'Playwright is not installed',
     checkUrl: 'https://www.dynadot.com/domain/search?domain=example.me' });
   const { display } = JSON.parse(checkText(result));
@@ -104,14 +104,14 @@ test('with the explicit confirm flag and no Playwright, a batch keeps taken rows
   assert.equal(result.best, undefined);
   // Free rows follow the quality order (.io before .me); the pick is .me, since .io costs $130 over 3 years.
   assert.deepEqual(result.names, [{ name: 'example', taken: ['com'], free: [{ d: 'io', s: 'nc' }, { d: 'me', s: 'nc' }] }]);
-  assert.deepEqual(result.listPrices.me, { now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot' });
-  assert.deepEqual(result.listPrices.io, { now: 30, renew: 50, y3: 130, shop: 'Dynadot' });
+  assert.deepEqual(result.listPrices.me, { now: 3.5, renew: 6, y3: 15.5, shop: 'Dynadot', priceAt: '2026-11-24' });
+  assert.deepEqual(result.listPrices.io, { now: 30, renew: 50, y3: 130, shop: 'Dynadot', priceAt: '2026-11-24' });
   assert.equal(result.liveCheck.domain, 'example.me');
   assert.equal(result.liveCheck.reason, 'Playwright is not installed');
   const { display } = JSON.parse(checkText(result));
   // Each price appears once: on its own free line, not again on a shared line.
   assert.doesNotMatch(display, /^Standard prices/m);
-  assert.match(display, /^- example\.io \$30\.00\/\$50\.00 list price\n- example\.me \$3\.50\/\$6\.00 list price$/m);
+  assert.match(display, /^- example\.io \$30\.00\/\$50\.00 list price from 2026-11-24\n- example\.me \$3\.50\/\$6\.00 list price from 2026-11-24$/m);
   assert.match(display, /^Taken: example \.com$/m);
   assert.match(display, /\nCheck at shop: \[example\.me\]\(https:\/\/www\.dynadot\.com\/domain\/search\?domain=example\.me\)\. Live shop check unavailable/);
   assert.doesNotMatch(display, /^Confirmed|^- .*✓/m);

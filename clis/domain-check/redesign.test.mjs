@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { agentResult } from './index.mjs';
 import { checkDisplay } from '../../display.mjs';
+import { writeCache } from './cache.mjs';
 import { listQuote } from './name-search.mjs';
 import { confirmDomain } from './confirm.mjs';
 import { bundledCatalog, dynadotPrices, gandiPrice, getNameCatalog, listedPrices, loadCachedCatalog, refreshPrices, spaceshipPrice, targetEndings, validCatalog } from './price-catalog.mjs';
@@ -135,7 +136,7 @@ test('without a bundled snapshot uses only cached list prices at most eight days
   };
   const fresh = await agentResult(['example'], { ...options, now });
   assert.deepEqual(fresh.names[0].free, [{ d: 'me', s: 'nc' }]);
-  assert.deepEqual(fresh.listPrices.me, { now: 1, renew: 25, y3: 51, jump: true, shop: 'Dynadot' });
+  assert.deepEqual(fresh.listPrices.me, { now: 1, renew: 25, y3: 51, jump: true, shop: 'Dynadot', priceAt: '2026-11-24' });
   assert.equal(fresh.priceListDate, '2026-11-24');
   assert.equal(fresh.buyUrlTemplate.Dynadot, 'https://www.dynadot.com/domain/search?domain={domain}');
   const stale = await agentResult(['example'], { ...options, now: new Date(+now + 9 * day) });
@@ -152,6 +153,27 @@ test('the shipped snapshot has dated fallback prices for the nine standard-price
     assert.ok(rows.length, 'no bundled price for .' + tld);
     for (const row of rows) assert.ok(Number.isFinite(Date.parse(row.checkedAt)) && row.firstYear > 0 && row.renewal > 0);
   }
+});
+
+test('local model output keeps different registrar dates on each priced ending', async t => {
+  const directory = await testCache(t);
+  const older = '2026-11-21T12:00:00.000Z';
+  const dynadot = { shop: 'Dynadot', firstYear: 4, renewal: 7 };
+  await writeCache(directory, 'prices.json', { checkedAt, catalogs: {
+    spaceship: { checkedAt: older, prices: spaceship },
+    dynadot: { checkedAt, prices: { com: { ...dynadot, firstYear: 20 }, io: dynadot, dev: dynadot } },
+  } });
+  const options = { directory, now, cachedOnly: true, bundledCatalog: null, skipComSite: true, endings: ['com', 'dev'],
+    resolveNs: async () => [], queryWhois: async () => '', fetcher: async url => new URL(url).hostname === 'data.iana.org'
+      ? Response.json({ services: [[['com', 'dev'], ['https://rdap.example/']]] }) : new Response(null, { status: 404 }) };
+  const batch = await agentResult(['example'], options);
+  assert.equal(batch.listPrices.com.priceAt, '2026-11-21');
+  assert.equal(batch.listPrices.dev.priceAt, '2026-11-24');
+  assert.match(checkDisplay(batch), /^- example\.com .*list price from 2026-11-21$/m);
+  assert.match(checkDisplay(batch), /^- example\.dev .*list price from 2026-11-24$/m);
+  const exact = await agentResult('example.com', options);
+  assert.equal(exact.otherEndings.dev.priceAt, '2026-11-24');
+  assert.match(checkDisplay(exact), /Other endings .*\.dev \$4\.00\/\$7\.00 \(list price from 2026-11-24\)/);
 });
 
 test('a fresh install shows fallback prices when bundled and still refreshes', async t => {
@@ -176,7 +198,7 @@ test('a fresh install shows fallback prices when bundled and still refreshes', a
   for (const tld of targetEndings.filter(ending => ending !== 'inc')) {
     assert.ok(batch.listPrices[tld].now > 0 && batch.listPrices[tld].renew > 0, '.' + tld + ' has no list price');
   }
-  assert.match(checkDisplay(batch), new RegExp('list prices from ' + date));
+  assert.match(checkDisplay(batch), new RegExp('list price from ' + date));
   const exact = await agentResult('example.me', options);
   const me = exact.names[0].free?.find(row => row.d === 'me');
   assert.ok(me?.now > 0);

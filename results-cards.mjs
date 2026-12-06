@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeName } from './clis/domain-check/name-search.mjs';
+import { cheapestOffer, normalizeName } from './clis/domain-check/name-search.mjs';
 import { localCheckNotice } from './display.mjs';
 import { sharePage, shareUrlLimit } from './site/r/share-format.mjs';
 import { cardStyle, resultMark } from './results-style.mjs';
@@ -52,7 +52,7 @@ const paidQuote = (quote, domain) => buyLink(quote, domain).paid;
 function shopTable(domain, quotes, cheapest) {
   const headers = ['Shop', 'Year 1', 'Per year', '3 years'].map(label => '<th scope="col">' + label + '</th>').join('');
   const rows = quotes.map(q => '<tr><th scope="row">' + (q.buyUrl ? shopLink(q.shop, q, domain) : escape(q.shop))
-    + (q.threeYearUsd != null && q.threeYearUsd === cheapest ? '<small class="lowest">Cheapest</small>' : '')
+    + (q === cheapest ? '<small class="lowest">Cheapest upfront</small>' : '')
     + (!q.buyUrl ? '<small>Price only</small>' : '') + '</th>'
     + [q.firstYearUsd, q.renewalUsd, q.threeYearUsd].map(price => '<td>' + amount(price) + '</td>').join('') + '</tr>');
   return '<table class="shop-table" aria-label="Shop prices for ' + escape(domain) + '"><thead><tr>' + headers
@@ -62,12 +62,13 @@ function shopTable(domain, quotes, cheapest) {
 function endingCard(row, card, intro = '') {
   const prices = [...row.prices].sort((a, b) => (a.threeYearUsd ?? Infinity) - (b.threeYearUsd ?? Infinity)
     || (a.firstPaymentUsd ?? Infinity) - (b.firstPaymentUsd ?? Infinity));
-  const [cheapest] = prices;
+  const [lowestTotal] = prices;
+  const cheapest = cheapestOffer(prices);
   const buy = prices.find(price => price.buyUrl);
   const buyUrl = buy && buyLink(buy, row.domain).url;
   const paid = Boolean(buy && paidQuote(buy, row.domain));
   const best = card.pick?.domain === row.domain && Boolean(buy);
-  const first = (best && prices.find(price => price.shop === card.pick.shop)) || cheapest;
+  const first = (best && prices.find(price => price.shop === card.pick.shop)) || lowestTotal;
   const more = prices.length - 3;
   const labels = [row.domain === card.exact && 'You asked for this', best && 'Hound’s pick'].filter(Boolean);
   return '<section class="offer-row' + (best ? ' best-domain' : '') + '" data-domain="' + escape(row.domain) + '">'
@@ -90,9 +91,9 @@ function endingCard(row, card, intro = '') {
     + (buy?.shop === 'Cloudflare' ? '<p class="offer-condition">Requires Cloudflare DNS.</p>' : '')
     + (buy && Number.isFinite(buy.firstYearUsd) && buy.renewalUsd > 3 * buy.firstYearUsd ? '<p class="renewal-warning">Renewal at '
       + escape(buy.shop) + ' costs more than 3 times the first year.</p>' : '')
-    + (first ? shopTable(row.domain, prices.slice(0, 3), cheapest.threeYearUsd) : '')
+    + (first ? shopTable(row.domain, prices.slice(0, 3), cheapest) : '')
     + (more > 0 ? '<details class="extra-shops"><summary class="more-shops">+' + more + ' more shop' + (more === 1 ? '' : 's')
-      + '</summary>' + shopTable(row.domain, prices.slice(3), cheapest.threeYearUsd) + '</details>' : '') + '</section>';
+      + '</summary>' + shopTable(row.domain, prices.slice(3), cheapest) + '</details>' : '') + '</section>';
 }
 
 function nameCard(card, index, multi, perNameShare) {

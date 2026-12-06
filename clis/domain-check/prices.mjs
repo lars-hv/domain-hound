@@ -91,6 +91,8 @@ export function catalogPrice(value) {
   return price !== null && price >= 0.5 && price <= 500 ? price : null;
 }
 
+export const priceDayIso = value => typeof value === 'string' ? value.match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0] : undefined;
+
 function validCode(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(value) ? value : null;
 }

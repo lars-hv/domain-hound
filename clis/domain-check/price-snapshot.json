@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-11-25T09:07:26.876Z",
+  "checkedAt": "2026-12-05T21:44:43.870Z",
   "catalogs": {
     "spaceship": {
       "checkedAt": "2026-11-24T18:15:47.403Z",
@@ -55,7 +55,8 @@
       }
     },
     "porkbun": {
-      "checkedAt": "2026-11-25T09:07:26.876Z",
+      "checkedAt": "2026-12-05T21:44:43.870Z",
+      "source": "https://api.porkbun.com/api/json/v3/pricing/get",
       "prices": {
         "com": {
           "shop": "Porkbun",
@@ -71,21 +72,9 @@
         },
         "io": {
           "shop": "Porkbun",
-          "firstYear": 20.91,
+          "firstYear": 28.12,
           "renewal": 51.8,
           "transfer": 51.8
-        },
-        "me": {
-          "shop": "Porkbun",
-          "firstYear": 17.27,
-          "renewal": 17.27,
-          "transfer": 17.27
-        },
-        "co": {
-          "shop": "Porkbun",
-          "firstYear": 15.76,
-          "renewal": 31.2,
-          "transfer": 31.2
         },
         "dev": {
           "shop": "Porkbun",
@@ -99,11 +88,41 @@
           "renewal": 14.93,
           "transfer": 14.93
         },
+        "co": {
+          "shop": "Porkbun",
+          "firstYear": 2.37,
+          "renewal": 31.2,
+          "transfer": 31.2
+        },
+        "sh": {
+          "shop": "Porkbun",
+          "firstYear": 31.2,
+          "renewal": 46.65,
+          "transfer": 46.65
+        },
+        "tech": {
+          "shop": "Porkbun",
+          "firstYear": 6.99,
+          "renewal": 50.98,
+          "transfer": 50.98
+        },
+        "me": {
+          "shop": "Porkbun",
+          "firstYear": 17.27,
+          "renewal": 17.27,
+          "transfer": 17.27
+        },
         "si": {
           "shop": "Porkbun",
-          "firstYear": 19.95,
-          "renewal": 17.13,
+          "firstYear": 19.66,
+          "renewal": 16.88,
           "transfer": null
+        },
+        "xyz": {
+          "shop": "Porkbun",
+          "firstYear": 2.04,
+          "renewal": 14.21,
+          "transfer": 14.21
         },
         "net": {
           "shop": "Porkbun",
@@ -116,24 +135,6 @@
           "firstYear": 7.98,
           "renewal": 11.84,
           "transfer": 11.84
-        },
-        "xyz": {
-          "shop": "Porkbun",
-          "firstYear": 1.29,
-          "renewal": 14.21,
-          "transfer": 14.21
-        },
-        "tech": {
-          "shop": "Porkbun",
-          "firstYear": 6.99,
-          "renewal": 50.98,
-          "transfer": 50.98
-        },
-        "sh": {
-          "shop": "Porkbun",
-          "firstYear": 31.2,
-          "renewal": 46.65,
-          "transfer": 46.65
         },
         "gg": {
           "shop": "Porkbun",
@@ -155,13 +156,13 @@
         },
         "uk": {
           "shop": "Porkbun",
-          "firstYear": 5.66,
+          "firstYear": 4.37,
           "renewal": 5.66,
           "transfer": null
         },
         "co.uk": {
           "shop": "Porkbun",
-          "firstYear": 5.66,
+          "firstYear": 4.37,
           "renewal": 5.66,
           "transfer": null
         },
@@ -174,7 +175,7 @@
       }
     },
     "dynadot": {
-      "checkedAt": "2026-11-25T08:46:38.737Z",
+      "checkedAt": "2026-12-05T21:22:51.414Z",
       "prices": {
         "com": {
           "shop": "Dynadot",
@@ -184,7 +185,7 @@
         },
         "xyz": {
           "shop": "Dynadot",
-          "firstYear": 1.5,
+          "firstYear": 2.54,
           "renewal": 14.45,
           "transfer": 14.45
         },
@@ -202,7 +203,7 @@
         },
         "io": {
           "shop": "Dynadot",
-          "firstYear": 21.4,
+          "firstYear": 28.89,
           "renewal": 53.5,
           "transfer": 53.5
         },
@@ -214,9 +215,15 @@
         },
         "me": {
           "shop": "Dynadot",
-          "firstYear": 9.21,
-          "renewal": 16.88,
-          "transfer": 16.88
+          "firstYear": 9.1,
+          "renewal": 16.68,
+          "transfer": 16.68
+        },
+        "co.uk": {
+          "shop": "Dynadot",
+          "firstYear": 6.08,
+          "renewal": 6.08,
+          "transfer": null
         },
         "tech": {
           "shop": "Dynadot",
@@ -226,21 +233,21 @@
         },
         "eu": {
           "shop": "Dynadot",
-          "firstYear": 4.21,
-          "renewal": 6.05,
-          "transfer": 6.05
+          "firstYear": 4.68,
+          "renewal": 5.98,
+          "transfer": 5.98
         },
         "uk": {
           "shop": "Dynadot",
-          "firstYear": 6.14,
-          "renewal": 6.14,
+          "firstYear": 6.08,
+          "renewal": 6.08,
           "transfer": null
         },
         "de": {
           "shop": "Dynadot",
-          "firstYear": 3.84,
-          "renewal": 3.84,
-          "transfer": 3.84
+          "firstYear": 3.79,
+          "renewal": 3.79,
+          "transfer": 3.79
         },
         "so": {
           "shop": "Dynadot",
@@ -286,20 +293,20 @@
         },
         "dk": {
           "shop": "Dynadot",
-          "firstYear": 12.76,
-          "renewal": 12.76,
+          "firstYear": 12.6,
+          "renewal": 12.6,
           "transfer": 10.99
         },
         "si": {
           "shop": "Dynadot",
-          "firstYear": 11.29,
-          "renewal": 11.29,
+          "firstYear": 11.16,
+          "renewal": 11.16,
           "transfer": null
         },
         "no": {
           "shop": "Dynadot",
-          "firstYear": 7.97,
-          "renewal": 7.97,
+          "firstYear": 7.86,
+          "renewal": 7.86,
           "transfer": null
         }
       }

@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { capabilityArgs, capabilityDir } from './packaged.mjs';
 import { buildPackage, inlinedFiles } from './scripts/build.mjs';
+import { refreshSnapshot } from './scripts/snapshot-prices.mjs';
+import { validCatalog } from './clis/domain-check/price-catalog.mjs';
 
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('./', import.meta.url));
@@ -100,6 +102,74 @@ test('every file the code reads at run time is inlined, and no bundled module re
 test('the source checkout runs the capability from its own folder', () => {
   assert.equal(capabilityDir, join(root, 'clis/domain-check/'));
   assert.deepEqual(capabilityArgs(['--refresh-prices']), [join(root, 'clis/domain-check/index.mjs'), '--refresh-prices']);
+});
+
+test('snapshot refresh keeps blocked or incomplete shops and stops a multi-page shop on its first error', async () => {
+  const current = JSON.parse(await readFile(join(root, 'clis/domain-check/price-snapshot.json'), 'utf8'));
+  const checkedAt = '2026-12-06T10:00:00.000Z';
+  const row = { shop: 'Gandi', firstYear: 12, renewal: 18 };
+  current.catalogs.gandi = { checkedAt: '2026-11-20T00:00:00.000Z', prices: { com: row, io: row, dev: row } };
+  const pricing = Object.fromEntries(Object.entries(current.catalogs.porkbun.prices).map(([ending, price]) => [ending, {
+    registration: ending === 'com' ? 10 : price.firstYear, renewal: price.renewal, transfer: price.transfer,
+  }]));
+  const calls = [], gandiSteps = [];
+  const snapshot = await refreshSnapshot(current, {
+    now: () => new Date(checkedAt), log: () => {}, pause: async ms => { gandiSteps.push(ms); },
+    fetcher: async (url, options) => {
+      assert.equal(options.redirect, 'manual');
+      const { hostname, pathname } = new URL(url);
+      calls.push(hostname);
+      if (hostname === 'api.porkbun.com') return Response.json({ status: 'SUCCESS', pricing });
+      if (hostname === 'www.spaceship.com') return new Response(null, { status: 403 });
+      if (hostname === 'www.dynadot.com') return new Response('<title>Just a moment...</title>');
+      if (hostname === 'pricing.registrar.cloudflare.com') return new Response('<table></table>');
+      gandiSteps.push(pathname);
+      if (!pathname.endsWith('/com')) return new Response(null, { status: 429 });
+      return new Response('<script type="application/ld+json">' + JSON.stringify({ offers: ['create', 'renew'].map((sku, index) =>
+        ({ sku: 'com_' + sku, price: 14 + index, priceCurrency: 'USD', availability: 'https://schema.org/InStock' })) }) + '</script>');
+    },
+  });
+  assert.ok(validCatalog(snapshot));
+  assert.equal(snapshot.checkedAt, checkedAt);
+  assert.equal(snapshot.catalogs.porkbun.checkedAt, checkedAt);
+  assert.equal(snapshot.catalogs.porkbun.prices.com.firstYear, 10);
+  for (const id of ['spaceship', 'dynadot', 'cloudflare', 'gandi']) assert.deepEqual(snapshot.catalogs[id], current.catalogs[id]);
+  assert.deepEqual(calls.sort(), ['api.porkbun.com', 'pricing.registrar.cloudflare.com', 'www.dynadot.com',
+    'www.gandi.net', 'www.gandi.net', 'www.spaceship.com']);
+  assert.deepEqual(gandiSteps, ['/en/domain/tld/com', 8000, '/en/domain/tld/io']);
+});
+
+test('snapshot refresh reads Porkbun from its official pricing API with one POST and can skip other shops', async () => {
+  const current = JSON.parse(await readFile(join(root, 'clis/domain-check/price-snapshot.json'), 'utf8'));
+  // Recorded response shape of POST https://api.porkbun.com/api/json/v3/pricing/get, with synthetic prices.
+  const fixture = JSON.parse(await readFile(join(root, 'clis/domain-check/fixtures/porkbun-pricing-api.json'), 'utf8'));
+  const checkedAt = '2026-12-06T10:00:00.000Z';
+  const calls = [], lines = [];
+  const snapshot = await refreshSnapshot(current, {
+    shops: ['porkbun'], now: () => new Date(checkedAt), log: line => lines.push(line), pause: async () => {},
+    fetcher: async (url, options) => {
+      calls.push([url, options.method ?? 'GET']);
+      // The API documents POST. A plain GET is what timed out on 5 Dec 2026.
+      if (options.method !== 'POST') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      assert.equal(options.headers['Content-Type'], 'application/json');
+      assert.deepEqual(JSON.parse(options.body), {});
+      return Response.json(fixture);
+    },
+  });
+  assert.deepEqual(calls, [['https://api.porkbun.com/api/json/v3/pricing/get', 'POST']]);
+  assert.ok(validCatalog(snapshot));
+  const porkbun = snapshot.catalogs.porkbun;
+  assert.equal(porkbun.checkedAt, checkedAt);
+  assert.equal(porkbun.source, 'https://api.porkbun.com/api/json/v3/pricing/get');
+  assert.deepEqual(Object.keys(porkbun.prices).sort(), Object.keys(current.catalogs.porkbun.prices).sort());
+  assert.deepEqual(porkbun.prices.com, { shop: 'Porkbun', firstYear: 10, renewal: 10.5, transfer: 10.25 });
+  assert.deepEqual(porkbun.prices.ai, { shop: 'Porkbun', firstYear: 70, renewal: 70, transfer: 140 });
+  assert.deepEqual(porkbun.prices.io, { shop: 'Porkbun', firstYear: 20, renewal: 45, transfer: 45 });
+  assert.equal(porkbun.prices.si.transfer, null);
+  for (const id of ['spaceship', 'dynadot', 'cloudflare']) assert.deepEqual(snapshot.catalogs[id], current.catalogs[id]);
+  assert.ok(lines.includes('porkbun: 1 request(s), refreshed 19 rows'), lines.join('\n'));
+  await assert.rejects(refreshSnapshot(current, { shops: ['namecheap'], fetcher: async () => assert.fail('no request') }),
+    /Unknown shop: namecheap/);
 });
 
 test('the package installs nothing and the smoke keeps its hard cold-start ceilings', async () => {
