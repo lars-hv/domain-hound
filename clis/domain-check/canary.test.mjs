@@ -20,18 +20,29 @@ test('the daily domain check consumes a hosted snapshot and preserves the observ
   const checkedAt = '2026-12-05T00:00:00Z';
   let catalogRequests = 0;
   const options = { directory, now, cachedOnly: true, resolveNs: async () => [], queryWhois: async () => '',
-    fetcher: async url => new Response(null, { status: 404 }),
-    catalogFetcher: async url => {
-      assert.equal(new URL(url).pathname, '/lars-hv/domain-hound-remote/main/data/price-snapshot.json');
+    fetcher: async () => new Response(null, { status: 404 }),
+    catalogFetcher: async (url, init) => {
       catalogRequests++;
-      return Response.json({ checkedAt: now.toISOString(), catalogs: { dynadot: { checkedAt: now.toISOString(),
-        prices: Object.fromEntries(registryEndings.map(ending => [ending, { shop: 'Dynadot', firstYear: 17, renewal: 21, checkedAt }])) } } });
+      const { pathname, searchParams } = new URL(url);
+      const rows = endings => endings.map(ending => ({ domain: 'houndpricecatalogprobe.' + ending, ending,
+        prices: [{ shop: 'Dynadot', firstYearUsd: 17, renewalUsd: 21, checkedAt }] }));
+      if (pathname === '/v1/check') {
+        assert.equal(searchParams.get('name'), 'houndpricecatalogprobe');
+        return Response.json({ priceSnapshot: { checkedAt: now.toISOString() },
+          domains: rows(['com', 'ai', 'app', 'dev', 'io', 'co', 'tech']) });
+      }
+      assert.equal(pathname, '/mcp');
+      const { name, arguments: args } = JSON.parse(init.body).params;
+      assert.equal(name, 'domainhound_check_domains');
+      assert.deepEqual(args.names, ['houndpricecatalogprobe']);
+      assert.ok(args.endings.includes('si'));
+      return Response.json({ result: { structuredContent: { results: rows(args.endings) } } });
     },
   };
   const listCheck = async options => (await checkCanaryDomains(label, options)).find(row => row.source === 'check_domains list prices');
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
   assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
-  assert.equal(catalogRequests, 1);
+  assert.equal(catalogRequests, 2);
   const later = { ...options, now: new Date('2026-12-10T12:00:00Z'), catalogFetcher: async () => { throw new Error('offline'); } };
   assert.deepEqual(await listCheck(later), { source: 'check_domains list prices', ok: false, priceListDate: '2026-12-05',
     detail: 'priced 12 of 12 endings; list date 2026-12-05' });

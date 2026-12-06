@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 // YouTube integration tests pass a synthetic key directly to their injected fetcher.
 delete process.env.YOUTUBE_API_KEY;
+// Detached runtime price refreshes use the live Worker. Tests provide their own catalog responses.
+process.env.DOMAIN_HOUND_TEST = '1';
 
 // Import this first in every test file. It points the runtime cache at a throwaway folder, so tests never write
 // into the package or the real user cache. Child processes inherit the variable.

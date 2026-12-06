@@ -10,7 +10,7 @@ import { appStoreSearchLink, googleSearchLink, nameCheckLines, playSearchLink } 
 import { applyLiveSite, asciiDomain, domainEnding, canRecommend, choosePick, defaultEndings, eligibilityNotes, listQuote, lowestUpfront, mergeQuote, nameCandidates, normalizeName, pickName,
   premiumRisk, rankName, registrationStatus, searchCandidates, searchName, termCosts, unicodeName, validEligibility, validEndings,
   withPremiumRisk, withoutListPrice } from './name-search.mjs';
-import { bundledCatalog, catalogOffers, datedListPrices, getNameCatalog, isListPriceUsable, refreshPrices } from './price-catalog.mjs';
+import { bundledCatalog, catalogOffers, datedListPrices, getNameCatalog, isListPriceUsable, refreshHostedPrices, refreshPrices } from './price-catalog.mjs';
 import { lookupRegistrations } from './registry.mjs';
 import { namingRecipe, purchaseLine } from './naming-method.mjs';
 import { progressReporter } from './progress.mjs';
@@ -183,7 +183,7 @@ export async function checkDomain(input, {
   const tld = domainEnding(domain);
   const deadline = performance.now() + totalTimeout;
   const timeout = () => Math.max(0, Math.min(maxTimeout, Math.floor(deadline - performance.now())));
-  const catalogWork = getNameCatalog({ directory, now, fetcher, env, coldWaitMs: 0 });
+  const catalogWork = getNameCatalog({ directory, now, cachedOnly: Boolean(fetcher), coldWaitMs: 0 });
   fetcher ??= globalThis.fetch;
   const [registrations, catalog, pricing, dynadot, confirmed, nok, signals] = await Promise.all([
     lookupRegistrations([{ domain, tld }], { fetcher, directory, queryWhois, now,
@@ -770,6 +770,9 @@ export async function main(args) {
       : args[0] === '--agent' ? await agentArgs(positional, options)
       : args[0] === '--agent-input' && args.length === 2 ? await workflowAgent(args[1])
       : args[0] === '--confirm' ? await runConfirmation(args[1], args.length === 3 ? normalize(args[2]) : null)
+      : args[0] === '--refresh-hosted-prices' && args.length === 1
+        ? await refreshHostedPrices({ directory: refreshDir ? pathToFileURL(refreshDir) : undefined }).then(async refreshed => refreshed
+          ? { refreshed } : refreshPrices({ directory: refreshDir ? pathToFileURL(refreshDir) : undefined }))
       : args[0] === '--refresh-prices' && (args.length === 1 || args.length === 2 && args[1] === '--confirm')
         ? await refreshPrices({ directory: refreshDir ? pathToFileURL(refreshDir) : undefined, browser: args.length === 2 })
       : args[0] === '--naming-method' ? { error: 'Use --naming-method with an optional --about "product description".' }

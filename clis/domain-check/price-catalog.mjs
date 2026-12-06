@@ -6,6 +6,7 @@ import { cacheDir, readCache, writeCache } from './cache.mjs';
 import { withShopPages } from './confirm.mjs';
 import { capabilityArgs, packageJson } from '../../packaged.mjs';
 import { catalogPrice, dynadotOffer, offer, shops } from './prices.mjs';
+import { hostedBase } from './google-play-hosted.mjs';
 
 // Default order follows the hosted checker. Other catalog endings are available on request.
 export const targetEndings = ['com', 'ai', 'io', 'dev', 'app', 'co', 'so', 'sh', 'tech', 'inc'];
@@ -20,8 +21,9 @@ const spaceshipEndings = legacyCatalogEndings.filter(tld => !otherEndings.includ
 const filename = 'prices.json';
 const day = 86_400_000;
 const hostedFilename = 'hosted-prices.json';
-const hostedUrl = 'https://raw.githubusercontent.com/lars-hv/domain-hound-remote/main/data/price-snapshot.json';
-const hostedRefreshes = new Map();
+const hostedInterval = 6 * 60 * 60_000;
+const catalogProbe = 'houndpricecatalogprobe';
+const hostedGroups = [targetEndings, requestEndings.slice(0, 10), [...requestEndings.slice(10), 'inc']];
 const hostedShops = ['spaceship', 'dynadot', 'porkbun', 'namecheap', 'cloudflare', 'gandi'];
 const primaryShops = ['spaceship', 'porkbun', 'dynadot'];
 // Registrars priced only from the checked snapshot, never fetched at run time. Cloudflare's standard registration and
@@ -72,52 +74,60 @@ export async function loadCachedCatalog(directory = cacheDir) {
   return validCatalog(value) ? value : null;
 }
 
-// This is the public snapshot the Worker imports. Keep its shop and row dates, including old ones.
-function hostedRows(value, now) {
-  const rows = new Map();
-  const validAmount = amount => Number.isFinite(amount) && amount >= 0.5 && amount <= 5000;
-  for (const id of hostedShops) {
-    const source = value?.catalogs?.[id];
-    for (const [ending, row] of Object.entries(source?.prices ?? {})) {
-      const checkedAt = row?.checkedAt ?? source.checkedAt;
-      if (!supportedEndings.includes(ending) || row?.shop !== shops[id].name ||
-          !validAmount(row.firstYear) || !validAmount(row.renewal) || !validDate(checkedAt) || Date.parse(checkedAt) > now) continue;
-      const offers = rows.get(ending) ?? [];
-      offers.push({ id, shop: row.shop, firstYear: row.firstYear, renewal: row.renewal,
-        transfer: validAmount(row.transfer) ? row.transfer : null, checkedAt });
-      rows.set(ending, offers);
-    }
+// Read standard offers from the same public routes as the domain checker. The lookup sends a fixed
+// synthetic label and never the user's query. Only catalog amounts and observation dates go into the cache.
+async function readHostedPrices(fetcher, group, now, test) {
+  const defaults = group === targetEndings;
+  const url = new URL(defaults ? '/v1/check' : '/mcp', hostedBase);
+  if (defaults) url.search = new URLSearchParams({ name: catalogProbe, play: 'cache' }).toString();
+  const headers = { 'X-Domain-Hound-Client': 'mcp/' + packageJson('package.json').version,
+    ...(test && { 'X-Domain-Hound-Test': '1' }),
+    ...(defaults ? {} : { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-06-18' }) };
+  const body = defaults ? undefined : JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+    name: 'domainhound_check_domains', arguments: { names: [catalogProbe], endings: group, detail: 'full' },
+  } });
+  const response = await fetcher(url, { headers, signal: AbortSignal.timeout(8000), redirect: 'error', credentials: 'omit',
+    ...(body && { method: 'POST', body }) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { stop: response.status === 403 || response.status === 429 };
   }
-  return rows.has('com') && rows.has('dev') ? rows : null;
+  const data = await response.json();
+  const rows = defaults ? data.domains : data.result?.structuredContent?.results;
+  if (!Array.isArray(rows)) return {};
+  return { rows: Object.fromEntries(rows.filter(row => group.includes(row.ending) && row.domain === catalogProbe + '.' + row.ending
+    && !row.premium && row.priceShown !== false).map(row => [row.ending, [...(row.prices ?? []), ...(row.morePrices ?? [])]
+    .flatMap(price => {
+      const id = hostedShops.find(id => shops[id].name === price.shop);
+      if (!id || !validDate(price.checkedAt) || Date.parse(price.checkedAt) > now ||
+          ![price.firstYearUsd, price.renewalUsd].every(amount => Number.isFinite(amount) && amount >= 0.5 && amount <= 5000)) return [];
+      return [{ id, shop: price.shop, firstYear: price.firstYearUsd, renewal: price.renewalUsd, checkedAt: price.checkedAt }];
+    })]).filter(([, prices]) => prices.length)) };
 }
 
-export async function loadPriceCatalog({ directory = cacheDir, now = new Date(), catalogFetcher } = {}) {
+export async function refreshHostedPrices({ directory = cacheDir, now = new Date(), catalogFetcher = globalThis.fetch,
+  endings = supportedEndings, env = process.env } = {}) {
+  const saved = await readCache(directory, hostedFilename);
+  const rows = { ...saved?.rows };
+  const attempts = { ...saved?.attempts };
+  for (const [index, group] of hostedGroups.entries()) {
+    if (!group.some(ending => endings.includes(ending)) || now - (attempts[index] ?? -Infinity) < hostedInterval) continue;
+    attempts[index] = now.getTime();
+    const reply = await readHostedPrices(catalogFetcher, group, now, env.DOMAIN_HOUND_TEST === '1').catch(() => ({}));
+    Object.assign(rows, reply.rows);
+    if (reply.stop) break;
+  }
+  await writeCache(directory, hostedFilename, { rows, attempts }).catch(() => {});
+  return Object.keys(rows).length > 0;
+}
+
+export async function loadPriceCatalog({ directory = cacheDir, now = new Date() } = {}) {
   const [saved, hosted] = await Promise.all([loadCachedCatalog(directory), readCache(directory, hostedFilename)]);
-  const rows = hostedRows(hosted?.snapshot, now);
-  const age = now.getTime() - (hosted?.attemptedAt ?? -Infinity);
-  const withHosted = hostedRows => hostedRows ? { ...saved, hostedRows,
+  const hostedRows = new Map(Object.entries(hosted?.rows ?? {}).map(([ending, rows]) =>
+    [ending, rows.filter(row => Date.parse(row.checkedAt) <= now)]).filter(([, rows]) => rows.length));
+  return hostedRows.size ? { ...saved, hostedRows, hostedAttempts: hosted.attempts,
     checkedAt: [...hostedRows.values()].flat().map(row => row.checkedAt).sort().at(-1) } : saved;
-  if (!catalogFetcher || !directory || (age >= 0 && age < (hosted?.ok && rows ? 6 * 60 * 60_000 : 15 * 60_000))) {
-    return withHosted(rows);
-  }
-  const key = String(directory);
-  if (!hostedRefreshes.has(key)) {
-    hostedRefreshes.set(key, (async () => {
-      let snapshot = hosted?.snapshot;
-      let updated = null;
-      try {
-        const response = await catalogFetcher(hostedUrl, { redirect: 'error', signal: AbortSignal.timeout(1200) });
-        if (response.ok) {
-          const value = await response.json();
-          updated = hostedRows(value, now);
-          if (updated) snapshot = value;
-        } else await response.body?.cancel();
-      } catch { /* Last known prices remain dated if the feed is offline. */ }
-      await writeCache(directory, hostedFilename, { attemptedAt: now.getTime(), ok: Boolean(updated), snapshot }).catch(() => {});
-      return updated ?? rows;
-    })().finally(() => hostedRefreshes.delete(key)));
-  }
-  return withHosted(await hostedRefreshes.get(key));
 }
 
 function sourcesOf(catalog) {
@@ -160,7 +170,12 @@ export const bundledCatalog = readBundledCatalog();
 // Snapshot-only registrars (Cloudflare) join by registrar: a fresh cached row for that registrar wins, else its dated
 // snapshot row. Fresh data from the other shops never discards them.
 export function datedListPrices(catalog, tld, now = new Date(), bundled = bundledCatalog) {
-  if (catalog?.hostedRows?.has(tld)) return listedPrices(catalog, tld);
+  if (catalog?.hostedRows?.has(tld)) {
+    const updates = new Map(listedPrices(bundled, tld).filter(row => row.ownObservation && Date.parse(row.checkedAt) <= now)
+      .map(row => [row.id, row]));
+    return listedPrices(catalog, tld).map(row => Date.parse(updates.get(row.id)?.checkedAt) > Date.parse(row.checkedAt)
+      ? updates.get(row.id) : row);
+  }
   const cachedAll = listedPrices(catalog, tld);
   const shippedAll = listedPrices(bundled, tld).map(row => ({ ...row, bundled: true }));
   const refreshable = rows => rows.filter(row => !snapshotShops.includes(row.id));
@@ -181,6 +196,7 @@ function shopListPrices(cached, snapshot, now) {
 }
 
 async function startRefresh(directory) {
+  if (process.env.DOMAIN_HOUND_TEST === '1') return;
   const marker = new URL(refreshMarker, directory);
   await mkdir(directory, { recursive: true });
   try {
@@ -195,7 +211,7 @@ async function startRefresh(directory) {
   try { lock = await open(marker, 'wx', 0o600); }
   catch (error) { if (error.code === 'EEXIST') return; throw error; }
   await lock.close();
-  const child = spawn(process.execPath, capabilityArgs(['--refresh-prices']), {
+  const child = spawn(process.execPath, capabilityArgs(['--refresh-hosted-prices']), {
     detached: true, stdio: 'ignore',
     env: { ...process.env, DOMAIN_HOUND_OPEN: 'off', DOMAIN_HOUND_PRICE_CACHE: fileURLToPath(directory) },
   });
@@ -204,10 +220,15 @@ async function startRefresh(directory) {
 }
 
 export async function getNameCatalog({ directory = cacheDir, now = new Date(), scheduleRefresh = startRefresh,
-  coldWaitMs = 1900, fetcher, env = process.env, catalogFetcher = !fetcher && scheduleRefresh === startRefresh &&
-    env.DOMAIN_HOUND_TEST !== '1' ? globalThis.fetch : undefined, cachedOnly = false } = {}) {
-  const saved = await loadPriceCatalog({ directory, now, catalogFetcher: cachedOnly ? undefined : catalogFetcher });
-  if (cachedOnly || saved?.hostedRows) return saved;
+  coldWaitMs = 1900, cachedOnly = false } = {}) {
+  const saved = await loadPriceCatalog({ directory, now });
+  if (cachedOnly) return saved;
+  if (saved?.hostedRows) {
+    if (hostedGroups.some((_, index) => now - (saved.hostedAttempts?.[index] ?? -Infinity) >= hostedInterval)) {
+      void Promise.resolve().then(() => scheduleRefresh(directory)).catch(() => {});
+    }
+    return saved;
+  }
   const sources = sourcesOf(saved);
   const refresh = !saved || automaticShops.some(id => isCatalogStale(sources[id]?.checkedAt, now)) ||
     refreshEndings.some(tld => !primaryShops.some(id => sources[id]?.prices[tld]) &&
@@ -219,7 +240,7 @@ export async function getNameCatalog({ directory = cacheDir, now = new Date(), s
       const deadline = performance.now() + Math.min(1900, coldWaitMs);
       while (performance.now() < deadline) {
         await delay(Math.min(100, Math.max(0, deadline - performance.now())));
-        const catalog = await loadCachedCatalog(directory);
+        const catalog = await loadPriceCatalog({ directory, now });
         if (catalog) return catalog;
       }
     }
@@ -230,14 +251,17 @@ export async function getNameCatalog({ directory = cacheDir, now = new Date(), s
 export function listedPrices(catalog, tld) {
   if (catalog?.hostedRows?.has(tld)) return catalog.hostedRows.get(tld);
   const sources = sourcesOf(catalog);
-  const listed = primaryShops.flatMap(id => sources[id]?.prices[tld] ? [{
-    ...sources[id].prices[tld], id, checkedAt: sources[id].checkedAt,
-  }] : []);
+  const rowFor = id => {
+    const source = sources[id];
+    const row = source?.prices[tld];
+    return row && { ...row, id, checkedAt: row.checkedAt ?? source.checkedAt };
+  };
+  const listed = primaryShops.map(rowFor).filter(Boolean);
   if (!listed.length && sources.gandi?.prices[tld]) {
-    listed.push({ ...sources.gandi.prices[tld], id: 'gandi', checkedAt: sources.gandi.checkedAt });
+    listed.push(rowFor('gandi'));
   }
   for (const id of snapshotShops) {
-    if (sources[id]?.prices[tld]) listed.push({ ...sources[id].prices[tld], id, checkedAt: sources[id].checkedAt });
+    if (rowFor(id)) listed.push(rowFor(id));
   }
   return listed;
 }

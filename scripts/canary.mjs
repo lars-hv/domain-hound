@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { cacheDir, readCache, writeCache } from '../clis/domain-check/cache.mjs';
 import { agentResult } from '../clis/domain-check/index.mjs';
-import { loadPriceCatalog, refreshPrices } from '../clis/domain-check/price-catalog.mjs';
+import { refreshHostedPrices, refreshPrices } from '../clis/domain-check/price-catalog.mjs';
 import { systemQueryWhois, systemResolveNs } from '../clis/domain-check/registry.mjs';
 import { triageNames } from '../clis/domain-check/triage.mjs';
 
@@ -152,7 +152,7 @@ export function summarize(checks, { checkedAt, requests, refused = 0, limit = re
 }
 
 export async function checkCanaryDomains(label, options) {
-  await loadPriceCatalog({ ...options, catalogFetcher: options.catalogFetcher ?? options.fetcher });
+  await refreshHostedPrices({ ...options, endings: registryEndings, catalogFetcher: options.catalogFetcher ?? options.fetcher });
   const result = await agentResult([label, 'google.com'], { ...options, cachedOnly: true, endings: registryEndings })
     .catch(error => ({ error: error.message }));
   return registryChecks(result, label, { now: options.now });
