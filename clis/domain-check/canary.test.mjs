@@ -1,13 +1,41 @@
 import '../../test-support/isolated-cache.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
-import { countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, summarize }
+import { pathToFileURL } from 'node:url';
+import { checkCanaryDomains, countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, summarize }
   from '../../scripts/canary.mjs';
 
 const now = new Date('2026-11-24T06:17:00Z');
 const checkedAt = now.toISOString();
 const label = 'qwertyuiopasdfghjk';
+
+test('the daily domain check consumes a hosted snapshot and preserves the observation dates offline', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'hound-fake-canary-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const directory = pathToFileURL(folder + sep);
+  const now = new Date('2026-12-06T12:00:00Z');
+  const checkedAt = '2026-12-05T00:00:00Z';
+  let catalogRequests = 0;
+  const options = { directory, now, cachedOnly: true, resolveNs: async () => [], queryWhois: async () => '',
+    fetcher: async url => new Response(null, { status: 404 }),
+    catalogFetcher: async url => {
+      assert.equal(new URL(url).pathname, '/lars-hv/domain-hound-remote/main/data/price-snapshot.json');
+      catalogRequests++;
+      return Response.json({ checkedAt: now.toISOString(), catalogs: { dynadot: { checkedAt: now.toISOString(),
+        prices: Object.fromEntries(registryEndings.map(ending => [ending, { shop: 'Dynadot', firstYear: 17, renewal: 21, checkedAt }])) } } });
+    },
+  };
+  const listCheck = async options => (await checkCanaryDomains(label, options)).find(row => row.source === 'check_domains list prices');
+  assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
+  assert.deepEqual(await listCheck(options), { source: 'check_domains list prices', ok: true, priceListDate: '2026-12-05' });
+  assert.equal(catalogRequests, 1);
+  const later = { ...options, now: new Date('2026-12-10T12:00:00Z'), catalogFetcher: async () => { throw new Error('offline'); } };
+  assert.deepEqual(await listCheck(later), { source: 'check_domains list prices', ok: false, priceListDate: '2026-12-05',
+    detail: 'priced 12 of 12 endings; list date 2026-12-05' });
+});
 
 test('the canary uses an 18-letter random name and refuses its 70th request while spacing Google hosts', async () => {
   assert.match(randomLabel(), /^[a-z]{18}$/);

@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { cacheDir, readCache, writeCache } from '../clis/domain-check/cache.mjs';
 import { agentResult } from '../clis/domain-check/index.mjs';
-import { refreshPrices } from '../clis/domain-check/price-catalog.mjs';
+import { loadPriceCatalog, refreshPrices } from '../clis/domain-check/price-catalog.mjs';
 import { systemQueryWhois, systemResolveNs } from '../clis/domain-check/registry.mjs';
 import { triageNames } from '../clis/domain-check/triage.mjs';
 
@@ -151,6 +151,13 @@ export function summarize(checks, { checkedAt, requests, refused = 0, limit = re
   return { ok: failures.length === 0, checkedAt, requests, hosts, failures, checks: all };
 }
 
+export async function checkCanaryDomains(label, options) {
+  await loadPriceCatalog({ ...options, catalogFetcher: options.catalogFetcher ?? options.fetcher });
+  const result = await agentResult([label, 'google.com'], { ...options, cachedOnly: true, endings: registryEndings })
+    .catch(error => ({ error: error.message }));
+  return registryChecks(result, label, { now: options.now });
+}
+
 export async function runCanary({ now = new Date(), label = randomLabel() } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'domain-hound-canary-'));
   const directory = pathToFileURL(folder + sep);
@@ -174,9 +181,7 @@ export async function runCanary({ now = new Date(), label = randomLabel() } = {}
     const checks = [];
     const refresh = await refreshPrices(options).catch(() => null);
     checks.push(...priceChecks(refresh, now));
-    const result = await agentResult([label, 'google.com'], { ...options, endings: registryEndings })
-      .catch(error => ({ error: error.message }));
-    checks.push(...registryChecks(result, label, { now }));
+    checks.push(...await checkCanaryDomains(label, options));
     // Handle rows stay out: every real run checks each handle platform against its own two controls.
     const triage = await triageNames([famousName], { ...options, endings: ['com'], playBudgetMs: 0, budgetMs: 6500, deferHandles: true })
       .catch(() => null);

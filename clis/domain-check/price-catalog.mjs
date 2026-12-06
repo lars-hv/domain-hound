@@ -19,6 +19,10 @@ const otherEndings = ['so', 'no'];
 const spaceshipEndings = legacyCatalogEndings.filter(tld => !otherEndings.includes(tld));
 const filename = 'prices.json';
 const day = 86_400_000;
+const hostedFilename = 'hosted-prices.json';
+const hostedUrl = 'https://raw.githubusercontent.com/lars-hv/domain-hound-remote/main/data/price-snapshot.json';
+const hostedRefreshes = new Map();
+const hostedShops = ['spaceship', 'dynadot', 'porkbun', 'namecheap', 'cloudflare', 'gandi'];
 const primaryShops = ['spaceship', 'porkbun', 'dynadot'];
 // Registrars priced only from the checked snapshot, never fetched at run time. Cloudflare's standard registration and
 // renewal prices come from its official public table (pricing.registrar.cloudflare.com), checked on the snapshot date.
@@ -68,6 +72,54 @@ export async function loadCachedCatalog(directory = cacheDir) {
   return validCatalog(value) ? value : null;
 }
 
+// This is the public snapshot the Worker imports. Keep its shop and row dates, including old ones.
+function hostedRows(value, now) {
+  const rows = new Map();
+  const validAmount = amount => Number.isFinite(amount) && amount >= 0.5 && amount <= 5000;
+  for (const id of hostedShops) {
+    const source = value?.catalogs?.[id];
+    for (const [ending, row] of Object.entries(source?.prices ?? {})) {
+      const checkedAt = row?.checkedAt ?? source.checkedAt;
+      if (!supportedEndings.includes(ending) || row?.shop !== shops[id].name ||
+          !validAmount(row.firstYear) || !validAmount(row.renewal) || !validDate(checkedAt) || Date.parse(checkedAt) > now) continue;
+      const offers = rows.get(ending) ?? [];
+      offers.push({ id, shop: row.shop, firstYear: row.firstYear, renewal: row.renewal,
+        transfer: validAmount(row.transfer) ? row.transfer : null, checkedAt });
+      rows.set(ending, offers);
+    }
+  }
+  return rows.has('com') && rows.has('dev') ? rows : null;
+}
+
+export async function loadPriceCatalog({ directory = cacheDir, now = new Date(), catalogFetcher } = {}) {
+  const [saved, hosted] = await Promise.all([loadCachedCatalog(directory), readCache(directory, hostedFilename)]);
+  const rows = hostedRows(hosted?.snapshot, now);
+  const age = now.getTime() - (hosted?.attemptedAt ?? -Infinity);
+  const withHosted = hostedRows => hostedRows ? { ...saved, hostedRows,
+    checkedAt: [...hostedRows.values()].flat().map(row => row.checkedAt).sort().at(-1) } : saved;
+  if (!catalogFetcher || !directory || (age >= 0 && age < (hosted?.ok && rows ? 6 * 60 * 60_000 : 15 * 60_000))) {
+    return withHosted(rows);
+  }
+  const key = String(directory);
+  if (!hostedRefreshes.has(key)) {
+    hostedRefreshes.set(key, (async () => {
+      let snapshot = hosted?.snapshot;
+      let updated = null;
+      try {
+        const response = await catalogFetcher(hostedUrl, { redirect: 'error', signal: AbortSignal.timeout(1200) });
+        if (response.ok) {
+          const value = await response.json();
+          updated = hostedRows(value, now);
+          if (updated) snapshot = value;
+        } else await response.body?.cancel();
+      } catch { /* Last known prices remain dated if the feed is offline. */ }
+      await writeCache(directory, hostedFilename, { attemptedAt: now.getTime(), ok: Boolean(updated), snapshot }).catch(() => {});
+      return updated ?? rows;
+    })().finally(() => hostedRefreshes.delete(key)));
+  }
+  return withHosted(await hostedRefreshes.get(key));
+}
+
 function sourcesOf(catalog) {
   if (!catalog) return {};
   if (catalog.catalogs) return catalog.catalogs;
@@ -108,6 +160,7 @@ export const bundledCatalog = readBundledCatalog();
 // Snapshot-only registrars (Cloudflare) join by registrar: a fresh cached row for that registrar wins, else its dated
 // snapshot row. Fresh data from the other shops never discards them.
 export function datedListPrices(catalog, tld, now = new Date(), bundled = bundledCatalog) {
+  if (catalog?.hostedRows?.has(tld)) return listedPrices(catalog, tld);
   const cachedAll = listedPrices(catalog, tld);
   const shippedAll = listedPrices(bundled, tld).map(row => ({ ...row, bundled: true }));
   const refreshable = rows => rows.filter(row => !snapshotShops.includes(row.id));
@@ -151,8 +204,10 @@ async function startRefresh(directory) {
 }
 
 export async function getNameCatalog({ directory = cacheDir, now = new Date(), scheduleRefresh = startRefresh,
-  coldWaitMs = 1900 } = {}) {
-  const saved = await loadCachedCatalog(directory);
+  coldWaitMs = 1900, fetcher, env = process.env, catalogFetcher = !fetcher && scheduleRefresh === startRefresh &&
+    env.DOMAIN_HOUND_TEST !== '1' ? globalThis.fetch : undefined, cachedOnly = false } = {}) {
+  const saved = await loadPriceCatalog({ directory, now, catalogFetcher: cachedOnly ? undefined : catalogFetcher });
+  if (cachedOnly || saved?.hostedRows) return saved;
   const sources = sourcesOf(saved);
   const refresh = !saved || automaticShops.some(id => isCatalogStale(sources[id]?.checkedAt, now)) ||
     refreshEndings.some(tld => !primaryShops.some(id => sources[id]?.prices[tld]) &&
@@ -173,6 +228,7 @@ export async function getNameCatalog({ directory = cacheDir, now = new Date(), s
 }
 
 export function listedPrices(catalog, tld) {
+  if (catalog?.hostedRows?.has(tld)) return catalog.hostedRows.get(tld);
   const sources = sourcesOf(catalog);
   const listed = primaryShops.flatMap(id => sources[id]?.prices[tld] ? [{
     ...sources[id].prices[tld], id, checkedAt: sources[id].checkedAt,

@@ -93,7 +93,7 @@ async function candidateRows(labels, endings, variant, budgetMs = 3500) {
 
 async function registryRows(candidates, variant, budgetMs) {
   if (!candidates.length) return [];
-  const { groups } = await searchCandidates([{ candidates }], { budgetMs, cachedOnly: true, skipComSite: true });
+  const { groups } = await searchCandidates([{ candidates }], { budgetMs, skipComSite: true });
   return groups[0].results.map(row => {
     const status = ['confirmed', 'probably-free', 'premium'].includes(row.status) ? 'available' : row.status === 'taken' ? 'taken' : 'unknown';
     return { domain: row.domain, ending: row.tld, status, variant, premium: row.premium,

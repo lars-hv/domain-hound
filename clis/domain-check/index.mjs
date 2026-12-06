@@ -10,7 +10,7 @@ import { appStoreSearchLink, googleSearchLink, nameCheckLines, playSearchLink } 
 import { applyLiveSite, asciiDomain, domainEnding, canRecommend, choosePick, defaultEndings, eligibilityNotes, listQuote, lowestUpfront, mergeQuote, nameCandidates, normalizeName, pickName,
   premiumRisk, rankName, registrationStatus, searchCandidates, searchName, termCosts, unicodeName, validEligibility, validEndings,
   withPremiumRisk, withoutListPrice } from './name-search.mjs';
-import { bundledCatalog, catalogOffers, datedListPrices, isListPriceUsable, loadCachedCatalog, refreshPrices } from './price-catalog.mjs';
+import { bundledCatalog, catalogOffers, datedListPrices, getNameCatalog, isListPriceUsable, refreshPrices } from './price-catalog.mjs';
 import { lookupRegistrations } from './registry.mjs';
 import { namingRecipe, purchaseLine } from './naming-method.mjs';
 import { progressReporter } from './progress.mjs';
@@ -176,17 +176,19 @@ async function liveConfirmation(domain, env, fetcher, timeout) {
 const cost = value => value ?? Infinity;
 
 export async function checkDomain(input, {
-  fetcher = globalThis.fetch, directory, queryWhois, env = process.env, now = new Date(), bundled = bundledCatalog,
+  fetcher, directory, queryWhois, env = process.env, now = new Date(), bundled = bundledCatalog,
 } = {}) {
   const domain = normalize(input);
   if (!domain) return { error: 'Enter a domain such as example.com.' };
   const tld = domainEnding(domain);
   const deadline = performance.now() + totalTimeout;
   const timeout = () => Math.max(0, Math.min(maxTimeout, Math.floor(deadline - performance.now())));
+  const catalogWork = getNameCatalog({ directory, now, fetcher, env, coldWaitMs: 0 });
+  fetcher ??= globalThis.fetch;
   const [registrations, catalog, pricing, dynadot, confirmed, nok, signals] = await Promise.all([
     lookupRegistrations([{ domain, tld }], { fetcher, directory, queryWhois, now,
       timeLeft: timeout, dnsFirst: false, readExpiry: true }),
-    loadCachedCatalog(directory),
+    catalogWork,
     loadPricing(tld, fetcher, timeout()),
     loadDynadot(tld, fetcher, timeout()),
     liveConfirmation(domain, env, fetcher, timeout()),
@@ -514,8 +516,7 @@ export async function agentResult(input, options = {}) {
   const onShopQuery = (_shop, domain) => asked.add(domain);
   if (targets.length) {
     options.onProgress?.({ stage: 'quotes' });
-    const catalog = await loadCachedCatalog(options.directory);
-    const listFor = (target, shop) => datedListPrices(catalog, domainEnding(target), options.now ?? new Date(),
+    const listFor = (target, shop) => datedListPrices(fast.catalog, domainEnding(target), options.now ?? new Date(),
       options.bundledCatalog === undefined ? bundledCatalog : options.bundledCatalog).find(row => row.id === shop) ?? null;
     const light = options.lightConfirm ?? lightConfirm;
     const found = await light(targets.map(row => row.domain), { env: options.env, fetcher: options.fetcher,
@@ -555,7 +556,7 @@ export async function agentResult(input, options = {}) {
   const checkedAt = options.now?.toISOString() ?? new Date().toISOString();
   // An exact .com gets the standard list prices of the other endings as one benchmark line, with no extra lookups.
   const exactCom = names.length === 1 && names[0].endsWith('.com') ? names[0] : null;
-  const otherEndings = exactCom ? await endingBenchmarks(exactCom, options) : null;
+  const otherEndings = exactCom ? endingBenchmarks(exactCom, fast.catalog, options) : null;
   const result = compactAgentResult(rankedGroups, names, complete, checkedAt, batch, rateLimited,
     options.browser ? liveCheckFor(candidate, quote) : null, { eligible: options.eligible, otherEndings, requested,
       budget: options.upfrontCap });
@@ -570,12 +571,11 @@ export async function agentResult(input, options = {}) {
 
 // The cheapest standard list price of each other ending for this label, from the saved or bundled price list.
 // A short label may be premium, so it gets no benchmark.
-async function endingBenchmarks(domain, options) {
+function endingBenchmarks(domain, catalog, options) {
   const label = domain.slice(0, domain.indexOf('.'));
   if (premiumRisk(label)) return null;
   const now = options.now ?? new Date();
   const bundled = options.bundledCatalog === undefined ? bundledCatalog : options.bundledCatalog;
-  const catalog = await loadCachedCatalog(options.directory).catch(() => null);
   const prices = {};
   const endings = [...new Set([...defaultEndings, ...(options.eligible ?? [])])];
   for (const tld of endings.filter(ending => ending !== 'com' && canRecommend(ending, options.eligible))) {

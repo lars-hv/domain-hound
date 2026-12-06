@@ -2,7 +2,7 @@ import { domainTier } from '../../name-context.mjs';
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { checkDomainSite } from './com-site.mjs';
 import { cachedSignals, confirmingShops } from './confirm.mjs';
-import { bundledCatalog, datedListPrices, getNameCatalog, isListPriceUsable, listedPrices, loadCachedCatalog, requestEndings,
+import { bundledCatalog, datedListPrices, getNameCatalog, isListPriceUsable, listedPrices, requestEndings,
   supportedEndings, targetEndings } from './price-catalog.mjs';
 import { linkable, shopSearchUrl } from './prices.mjs';
 import { lookupRegistrations } from './registry.mjs';
@@ -419,8 +419,7 @@ export async function searchCandidates(groups, options = {}) {
       })]));
     }
   };
-  const loadCatalog = options.cachedOnly ? loadCachedCatalog(options.directory)
-    : getNameCatalog({ ...options, now, coldWaitMs: bundled ? 0 : Math.min(1900, budgetMs) });
+  const loadCatalog = getNameCatalog({ ...options, now, coldWaitMs: bundled ? 0 : Math.min(1900, budgetMs) });
   const work = Promise.all([
     lookupRegistrations([...candidates.values()], { ...options, now, timeLeft, onResult }),
     loadCatalog.then(value => { catalog = value; }),
@@ -484,7 +483,7 @@ export async function searchCandidates(groups, options = {}) {
     }
     return results;
   };
-  return { groups: results, complete, priceDate: catalog?.checkedAt ?? bundled?.checkedAt ?? null, ms: Math.round(performance.now() - start),
+  return { groups: results, complete, catalog, priceDate: catalog?.checkedAt ?? bundled?.checkedAt ?? null, ms: Math.round(performance.now() - start),
     settleSites };
 }
 
