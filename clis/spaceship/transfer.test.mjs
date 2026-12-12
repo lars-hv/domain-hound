@@ -76,7 +76,7 @@ test('move_domain is a normal MCP tool next to the purchase tools', () => {
   const names = registeredTools([]).map(tool => tool.name);
   assert.deepEqual(names, ['quote_domain', 'buy_domain', 'setup_domain', 'move_domain']);
   assert.equal(moveTool.annotations.destructiveHint, true);
-  assert.match(moveTool.description, /COSTS MONEY with quote_id and max_usd/);
+  assert.match(moveTool.description, /COSTS MONEY\. With quote_id and max_usd, it rechecks the quote and prepares checkout\./);
   // The gap is recorded, not papered over: no Spaceship MCP transfer tool is named.
   assert.equal(spaceshipMcpTransfer.tool, null);
 });

@@ -37,7 +37,8 @@ function domainRow(record) {
   if (Number.isFinite(record.bestValue)) {
     identity.append(element('span', 'chip best-value', 'Best value · ' + usd.format(record.bestValue) + ' over 3 years'));
   }
-  if (record.status !== registryFree) identity.append(element('span', 'status', record.status));
+  if (record.status !== registryFree) identity.append(element('span', 'status',
+    record.status === 'Check at shop, likely free by DNS' ? 'Check at shop, possibly available by DNS' : record.status));
   if (record.dns) identity.append(element('span', 'status dns', record.dns));
   const prices = element('dl', 'quotes');
   prices.append(price('Upfront', record.now), price('Renewal', record.renew, record.jump));
@@ -88,7 +89,7 @@ function nameGroup({ name, verdict, records, takenDomains: targets, score }, che
   const free = records.filter(record => record.status === registryFree).length;
   if (free) {
     const mixed = free < records.length;
-    meta.append(mixed ? free + (free === 1 ? ' ending' : ' endings') + ' free at the registry · ' : registryFree + ' · ');
+    meta.append(mixed ? free + (free === 1 ? ' ending' : ' endings') + ' available at the registry · ' : 'Available at the registry · ');
   }
   const time = element('time', '', checkTime);
   time.dateTime = checkedAt;

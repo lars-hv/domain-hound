@@ -14,8 +14,8 @@ const domainField = { type: 'string', minLength: 3, maxLength: 253, description:
 
 export const quoteTool = {
   name: 'quote_domain',
-  description: 'Use this when the person wants a live Spaceship purchase quote for an exact available domain. '
-    + 'Shows the term, upfront payment, renewal and premium status, and saves a short-lived quote locally. Use check_domains for list prices and buy_domain for checkout.',
+  description: 'Gets a live Spaceship purchase quote for an exact available domain and saves it locally for 10 minutes. '
+    + 'Shows the term, upfront payment, renewal and premium status. List prices come from check_domains. Checkout uses buy_domain.',
   annotations: { title: 'Quote a domain at Spaceship', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   inputSchema: { type: 'object', properties: {
     domain: domainField,
@@ -25,12 +25,12 @@ export const quoteTool = {
 
 export const buyTool = {
   name: 'buy_domain',
-  description: 'Use this when the person wants to buy a domain after getting a live Spaceship quote. COSTS MONEY. '
-    + 'Use quote_domain for pricing alone. Requires an unexpired quote_id and agreed max_usd. Stop on any price change or above either limit. '
-    + 'Preview with Spaceship’s ' + spaceshipMcp.tool + ' by default. Check the quote and limits, stop if price or payment method is missing, '
-    + 'and accept the full confirmation only after showing it and getting approval. Direct orders need opt-in, a standard-price minimum term '
+  description: 'Prepares or places a domain order at Spaceship. COSTS MONEY. '
+    + 'Pricing alone uses quote_domain. An order needs an unexpired quote_id and agreed max_usd. It stops on a price change or above either limit. '
+    + 'The default preview uses Spaceship’s ' + spaceshipMcp.tool + '. The price must stay within the quote and limits. The preview must include the payment method. '
+    + 'Acceptance requires approval of the full confirmation shown to the buyer. Direct orders need opt-in, a standard-price minimum term '
     + 'and approved confirm: true. Spaceship sets the charge. Checkout requires a valid quote and no submitted order. '
-    + 'Never retry an unclear order. Verify with setup_domain (verify: true) before offering DNS setup. Relay the display as written.',
+    + 'An unclear order cannot be retried. DNS setup follows purchase verification with setup_domain and verify: true.',
   annotations: { title: 'Buy a domain (costs money)', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   inputSchema: { type: 'object', properties: {
     domain: domainField,
@@ -43,11 +43,11 @@ export const buyTool = {
 const hostField = description => ({ type: 'string', maxLength: 253, description });
 export const setupTool = {
   name: 'setup_domain',
-  description: 'Use this when pointing an owned Spaceship domain to a website or mail provider, or verifying a purchase. CHANGES DNS when applied. '
-    + 'Use buy_domain for buying. Preview without plan_id, then apply with plan_id and apply: true after approval. '
-    + 'Record removal also needs replace: true. Use provider-supplied values. '
-    + 'With only verify: true it writes nothing: it looks the domain up at the registry and in the Spaceship account. '
-    + 'Verify after a purchase and before DNS setup. Relay the display as written.',
+  description: 'Points an owned Spaceship domain to a website or mail provider. CHANGES DNS when applied. '
+    + 'Purchases use buy_domain. Without plan_id it previews the changes. Applying them needs plan_id, apply: true and approval. '
+    + 'Record removal also needs replace: true. Records use values from the provider. '
+    + 'With only verify: true, it reads the registry and Spaceship account without changing either. '
+    + 'Purchase verification comes before DNS setup.',
   annotations: { title: 'Set up domain DNS (changes DNS)', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   inputSchema: { type: 'object', properties: {
     domain: domainField,
@@ -82,11 +82,11 @@ export const setupTool = {
 
 export const moveTool = {
   name: 'move_domain',
-  description: 'Use this when transferring an owned domain to another registrar or checking a transfer’s progress. '
-    + 'For a new registration use check_domains. Compare three-year costs, check locks and expiry, and get registrar steps. '
-    + 'A Spaceship key adds a 10-minute quote. COSTS MONEY with quote_id and max_usd: rechecks the quote and opens a path to checkout. '
-    + 'Direct transfer requires server opt-in, approval, confirm: true and the private auth_code. Keep the code private and never retry an unclear transfer. '
-    + 'Use status: true to follow a transfer. Relay the display as written.',
+  description: 'Plans a transfer to another shop or checks a transfer’s progress. '
+    + 'New registrations start with check_domains. Shows three-year costs, locks, expiry and steps at the current shop. '
+    + 'A Spaceship key adds a 10-minute quote. A transfer COSTS MONEY. With quote_id and max_usd, it rechecks the quote and prepares checkout. '
+    + 'Direct transfer requires server opt-in, approval, confirm: true and the private auth_code. Unclear transfers cannot be retried. '
+    + 'With status: true, it follows the transfer.',
   annotations: { title: 'Move a domain (plan; transfer costs money)', readOnlyHint: false, destructiveHint: true, idempotentHint: false,
     openWorldHint: true },
   inputSchema: { type: 'object', properties: {
@@ -173,10 +173,10 @@ export function purchaseHandlers({ env = process.env, credentials = () => spaces
       return result(domain + ': no quote. ' + offer.reason, { domain, status: offer.status, quote: null });
     }
     return result([offerLine(issued), quoteTimes(issued) + ' Quote ID ' + issued.id + '.',
-      directPurchaseEnabled(env) ? 'To buy: show the person this quote and explain that the direct order’s actual charge may differ. '
-        + 'After their yes, call buy_domain with quote_id, max_usd and confirm: true.' : 'To buy: show the person this exact quote, '
-        + 'then call buy_domain with quote_id and max_usd. It re-checks '
-        + 'the price and hands off to Spaceship’s own MCP (' + spaceshipMcp.tool + ') with the price ceilings.'].join('\n'),
+      directPurchaseEnabled(env) ? 'To buy, show the person this quote. Explain that the direct order’s actual charge may differ. '
+        + 'After their yes, call buy_domain with quote_id, max_usd and confirm: true.' : 'To buy, show the person this exact quote. '
+        + 'Then call buy_domain with quote_id and max_usd. It checks the price again '
+        + 'and hands off to Spaceship’s tools (' + spaceshipMcp.tool + ') with the price ceilings.'].join('\n'),
     { domain, status: 'available', quote: { ...issued, amountUsd: issued.amount / 100, renewalUsd: issued.renewal.amount / 100 } });
   }
 
@@ -218,8 +218,8 @@ export function purchaseHandlers({ env = process.env, credentials = () => spaces
     const lines = [domain + ' is not verified yet. Do not count it as bought.'];
     if (!accountKnown) lines.push('Spaceship did not answer for your account. Try again in a minute.');
     else if (!checks.account) lines.push('It is not in this Spaceship account.');
-    if (registryStatus !== 'taken') lines.push('The registry ' + (registryStatus === 'free' ? 'still lists it as free.' : 'did not answer.'));
-    else if (accountKnown && !checks.account) lines.push('The registry lists it as registered, possibly to someone else.');
+    if (registryStatus !== 'taken') lines.push('The registry ' + (registryStatus === 'free' ? 'still lists it as available.' : 'did not answer.'));
+    else if (accountKnown && !checks.account) lines.push('Taken at the registry. Someone else may own it.');
     lines.push('Check orders in your Spaceship account. Do not order it again until you have.');
     return result(lines.join('\n'), data);
   }

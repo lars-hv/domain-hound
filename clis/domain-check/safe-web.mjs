@@ -177,7 +177,7 @@ export async function followSite(start, { signal, stopAt = () => null, load = lo
     } catch {
       return { hops, failed: { url, reason: signal?.aborted ? 'timed out' : 'no response' } };
     }
-    if (response?.blocked) return { hops, stopped: { url, reason: 'crawl rules unavailable or disallow this page' } };
+    if (response?.blocked) return { hops, stopped: { url, reason: 'Site rules could not be read or block this page' } };
     const status = Number.isInteger(response?.status) ? response.status : null;
     hops.push({ url, status });
     let target = response?.location ?? null;

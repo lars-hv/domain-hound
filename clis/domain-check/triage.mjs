@@ -21,7 +21,7 @@ const coreWebsiteEndings = ['com', 'ai', 'io', 'app', 'co'];
 // five names; registry answers and prices cover every name. Social handle rows go to the top three.
 export const screenLimit = 5;
 export const handleLimit = 3;
-export const notScreened = 'Not screened (marks, apps, rivals: first ' + screenLimit + ' names only)';
+export const notScreened = 'Not checked (marks, apps, rivals: first ' + screenLimit + ' names only)';
 const typicalProducts = [
   [/(?:domain|whois)/, /\b(?:domains?|whois|registrar)\b/i],
   [/(?:accounting|bookkeep|invoice|ledger)/, /\b(?:accounting|bookkeeping|invoic(?:e|ing)|ledger)\b/i],
@@ -148,7 +148,7 @@ function sameNameEvidence({ name, live, norway, us, entities, entity, github, ha
 
 function appStatus(ios) {
   const taken = (store, matches) => 'taken on ' + store + (matches[0].seller ? ' (' + matches[0].seller + ')' : '');
-  return 'App name: ' + (ios ? ios.length ? taken('iOS', ios) : 'free on iOS' : 'iOS not checked');
+  return 'App name: ' + (ios ? ios.length ? taken('iOS', ios) : 'no iOS match' : 'iOS not checked');
 }
 
 // US marks read as before; EU and Norwegian marks name their office and status first.
@@ -415,7 +415,7 @@ export async function triageNames(inputs, options = {}) {
         ...sources, timeoutMs: timeLeft(),
         entities: entities[index].promise,
         sameBusiness: text => describedBusiness(name, text, options.about, options.category),
-      })), index, 'Google', { unchecked: 'still checking' }) : { unchecked: 'not screened' }),
+      })), index, 'Google', { unchecked: 'still checking' }) : { unchecked: 'not checked' }),
       handleRows,
       officeCheck('EU'), officeCheck('NO'),
     ]);
@@ -467,10 +467,10 @@ export async function triageNames(inputs, options = {}) {
         return {
           name: names.get(name), verdict: 'Check first', reason: notScreened,
           _free: available, _recommendable: recommendable, _pick: best, _googleExplained: true,
-          google: { result: 'not checked', why: 'not screened', link: googleSearchLink(names.get(name)) },
+          google: { result: 'not checked', why: 'not checked', link: googleSearchLink(names.get(name)) },
           ...domainFields,
           competition: { US: null, mark: null, AppStore: null, GooglePlay: null, Wikidata: null,
-            sameName: { summary: 'Not screened', level: 'unknown' } },
+            sameName: { summary: 'Not checked', level: 'unknown' } },
           buy: best ? best.buyUrl ?? shopSearchUrl(best.confirmShop, best.domain) : null,
           ...receipt,
           details: { memorable: memorability(keys.get(name), names.get(name)), presence: null, sites: {},

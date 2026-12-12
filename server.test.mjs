@@ -139,7 +139,7 @@ test('advertises thirteen distinct tools with intent descriptions and complete a
   const [check, triage, batch, naming, generate, , watch, , portfolio] = tools;
   assert.equal(batch.inputSchema.properties.candidates.maxItems, 60);
   assert.deepEqual(batch.inputSchema.required, ['candidates']);
-  assert.match(batch.description, /^Use this after naming_brief.*one call/);
+  assert.match(batch.description, /^Checks up to 60 names from your agent in one call, after naming_brief\./);
   const { inputSchema } = check;
   function assertDescriptions(schema) {
     for (const property of Object.values(schema.properties ?? {})) {
@@ -149,8 +149,16 @@ test('advertises thirteen distinct tools with intent descriptions and complete a
     if (schema.items) assertDescriptions(schema.items);
     if (schema.additionalProperties && typeof schema.additionalProperties === 'object') assertDescriptions(schema.additionalProperties);
   }
-  for (const tool of tools) {
-    assert.match(tool.description, /^Use this (?:when |first |after )/);
+  const descriptionOpenings = [
+    'Checks availability and prices by shop', 'Checks product, company or app names',
+    'Checks up to 60 names', 'Returns a method for naming or rebranding',
+    'Returns names and checks from the hosted naming service', 'Returns the naming method for a pinned tool reference',
+    'Previews release odds for a taken domain', 'Checks registry and public site evidence',
+    'Checks expiry, renewal prices', 'Gets a live Spaceship purchase quote',
+    'Prepares or places a domain order at Spaceship', 'Points an owned Spaceship domain', 'Plans a transfer to another shop',
+  ];
+  for (const [index, tool] of tools.entries()) {
+    assert.ok(tool.description.startsWith(descriptionOpenings[index]), tool.name + ': ' + tool.description);
     assert.doesNotMatch(tool.description, /clickable Results page link/);
     assert.ok(tool.annotations.title);
     for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
@@ -165,12 +173,12 @@ test('advertises thirteen distinct tools with intent descriptions and complete a
   }
   assert.match(check.description, /purchase: true/);
   assert.match(check.description, /explicit live shop check/);
-  assert.match(triage.description, /For new names, start with naming_brief\./);
+  assert.match(triage.description, /New naming rounds start with naming_brief\./);
   assert.equal(triage.inputSchema.properties.proposals.maxItems, 60);
   for (const tool of [check, triage]) {
     assert.doesNotMatch(tool.description, /Repeat .*collect/);
   }
-  assert.match(triage.description, /idea alone when host brainstorming is unavailable/);
+  assert.match(triage.description, /The idea field works alone when your agent cannot brainstorm\./);
   assert.equal(triage.inputSchema.properties.shortlist.type, 'boolean');
   assert.equal(generate.annotations.readOnlyHint, false);
   assert.equal(watch.annotations.readOnlyHint, false);
@@ -235,12 +243,12 @@ test('forwards purchase and the explicit browser confirm flag, and rejects non-b
     call(5, { names: ['oakenroom'], purchase: 1 }), call(6, { names: ['oakenroom'] })]);
   assert.deepEqual(callData(responses, 2).flags, ['--confirm']);
   const bought = callText(responses, 3);
-  assert.match(bought, /This check leaves checkout to you/);
+  assert.match(bought, /Never buys without you/);
   assert.equal(callData(responses, 3).flags, undefined);
   assert.match(errorText(responses, 4), /^confirm must be a boolean\.$/);
   assert.match(errorText(responses, 5), /^purchase must be a boolean\.$/);
   // Without a purchase request, a batch keeps the ordinary never-buys wording and no purchase line.
-  assert.doesNotMatch(callText(responses, 6), /leaves checkout to you(?:\.|; use the link above)/);
+  assert.doesNotMatch(callText(responses, 6), /(?:Never buys without you|You buy at the shop)\./);
 });
 
 test('passes a normalized query as a separate argument and returns compact JSON', async () => {
@@ -271,7 +279,7 @@ test('a taken exact domain links to a watch and retains the purchase limitation 
     assert.match(result.say, /https:\/\/domainhound\.dev\/watch\/\?domain=taken\.me/);
     assert.doesNotMatch(result.say, /domain-search|\$/);
   }
-  assert.match(callText(responses, 3), /This check leaves checkout to you/);
+  assert.match(callText(responses, 3), /Never buys without you/);
   // A taken domain gets no quote offer.
   assert.doesNotMatch(callText(responses, 3), /quote taken\.me/);
 });
@@ -586,7 +594,7 @@ test('lists all seven requested names in order on a timeout and collects the cac
     assert.deepEqual(lines.slice(0, 7).map(line => line.split(':')[0]), names);
   }
   // The purchase request keeps its closing line in the progress answer.
-  assert.ok(callText([first], 3).endsWith('This check leaves checkout to you.'));
+  assert.ok(callText([first], 3).endsWith('Never buys without you.'));
   assert.equal(await runsIn(held.runs), 1);
   // The lookup finishes while nobody waits; the repeat gets it from the kept result without waiting on its budget.
   await held.open();
@@ -840,7 +848,7 @@ test('renders the triage shortlist as one priced, linked row per candidate', () 
   const lines = display.split('\n');
   assert.equal(lines[0], '**Top picks**');
   assert.equal(lines[4], '');
-  for (const pick of lines.slice(1, 4)) assert.match(pick, /^- \*\*.+\*\* — .+, pick [a-z]+\.[a-z]+ \$[\d.]+(?:\/\$[\d.]+|, then \$[\d.]+\/yr, \d+x jump)/);
+  for (const pick of lines.slice(1, 4)) assert.match(pick, /^- \*\*.+\*\*\. .+, pick [a-z]+\.[a-z]+ \$[\d.]+(?:\/\$[\d.]+|, then \$[\d.]+\/yr, \d+x jump)/);
   assert.ok(lines.includes('| Name | Verdict and reason | Available endings, one per line, today/renewal | Checkout | Search checks |'));
   const rows = lines.filter(line => /^\| (?!Name|---)/.test(line));
   assert.deepEqual(rows.map(line => line.split(' | ')[0].slice(2)), five);
@@ -945,7 +953,7 @@ test('fits a fully priced twenty-name batch with maximum-length labels and multi
   assert.ok(marksAsked >= 5 && marksAsked <= 10, String(marksAsked));
   for (const [index, row] of report.names.entries()) {
     if (index < 5) assert.match(row.reason, /^Near-identical: ex.*010\/011/);
-    else assert.match(row.reason, /^Not screened/);
+    else assert.match(row.reason, /^Not checked/);
     assert.notEqual(row.verdict, 'No conflict found');
     assert.equal(row.free.length, defaultEndings.length);
     // Free endings follow the quality order (0.1.8), not the cheapest first payment.
@@ -1112,7 +1120,7 @@ test('forwards per-name naming evidence for the Name score and rejects anything 
   assert.deepEqual(candidates.additionalProperties.properties.relation.enum, ['direct', 'loose', 'none']);
   assert.match(candidates.description, /Missing evidence counts as not checked/);
   const naming = resultOf(responses, 2).tools.find(tool => tool.name === 'naming_guide');
-  assert.match(naming.description, /naming method.*naming_brief/);
+  assert.match(naming.description, /Returns the naming method for a pinned tool reference\. New naming rounds start with naming_brief\./);
   const flags = callData(responses, 3).flags;
   const at = flags.indexOf('--candidates');
   assert.ok(at > 0);
@@ -1206,7 +1214,7 @@ test('without Playwright an unconfirmed free domain says check at shop with a li
   // A taken domain stays taken; the fallback never adds a link or price.
   const taken = { ...exactLive, names: [{ name: 'quietotter.me', taken: ['me'] }] };
   const shownTaken = body(JSON.parse(checkText(taken)).display);
-  assert.match(shownTaken, /^\*\*quietotter\.me is taken\. This check leaves checkout to you\.\*\*/);
+  assert.match(shownTaken, /^\*\*quietotter\.me is taken\. Never buys without you\.\*\*/);
   assert.doesNotMatch(shownTaken, /\$|https?:|Live shop check/);
 
   // A batch keeps the shared list prices and taken rows, and links the candidate to check at the shop.
@@ -1416,14 +1424,14 @@ test('the package entry point defaults to short hosted check, screening and idea
     '| | Domain | Status | Now | Then/yr | Where | Price date |',
     '|---|---|---|---|---|---|---|',
     '| Best | exampleheron.dev | available | $5.00 | $10.00 | Example Shop | 2026-11-24 |',
-    'Apps: App Store free',
+    'Apps: App Store no match',
   ]);
   assert.match(callText(responses, 9), /^\| Best \| exampleheron\.dev \| available \| \$5\.00 \| \$10\.00 \| Example Shop \|/m);
   assert.match(callText(responses, 4), /Ask to quote exampleheron\.dev\./);
   assert.deepEqual(callText(responses, 5).split('\n').slice(0, 3), ['| Name | Why | Domain | Now/Then |',
-    '|---|---|---|---|', '| exampleheron | — | — | — |']);
+    '|---|---|---|---|', '| exampleheron | Not shown | Not shown | Not shown |']);
   assert.deepEqual(callText(responses, 7).split('\n').slice(0, 3), ['| Name | Why | Domain | Now/Then | Price date |',
-    '|---|---|---|---|---|', '| exampleheron | — | exampleheron.dev | $5.00 / $10.00 | 2026-11-24 |']);
+    '|---|---|---|---|---|', '| exampleheron | Not shown | exampleheron.dev | $5.00 / $10.00 | 2026-11-24 |']);
   for (const id of [3, 5, 7, 9]) {
     assert.doesNotMatch(callText(responses, id), /still checking|couldn’t|could not|unavailable|failed|blocked|unknown/i);
     assert.equal(resultOf(responses, id).content[1].text, doneGuidance);
@@ -1522,7 +1530,7 @@ test('hosted domain checks keep shop order and recover a rate-limited App Store 
   const reply = await mcp.ask(call(2, { query: 'exampleheron' }, 'broker_find'));
   assert.ok(callText([reply], 2).includes('| Best | exampleheron.dev | available | $5.00 | $10.00 | '
     + '[Dynadot](https://www.dynadot.com/domain/search?domain=exampleheron.dev) | 2026-12-05 |'));
-  assert.match(callText([reply], 2), /^Apps: App Store taken · Google Play free\nHeads-up: US trademark application EXAMPLEHERON \(Example Company\), matters if you sell in the US\. · All prices/m);
+  assert.match(callText([reply], 2), /^Apps: App Store taken · Google Play no match\nHeads-up: US trademark application EXAMPLEHERON \(Example Company\), matters if you sell in the US\. · All prices/m);
   assert.doesNotMatch(callText([reply], 2), /Available ·|first year/);
   const full = await mcp.ask(call(3, { query: 'exampleheron', detail: 'full' }, 'broker_find'));
   assert.match(callText([full], 3), /Available · exampleheron\.dev/);
@@ -1821,7 +1829,7 @@ test('the package first call and saved page show both app stores before an exact
     '|---|---|---|---|---|---|',
     '| Best | exampleheron.dev | available | $5.00 | $10.00 | [Dynadot](https://www.dynadot.com/domain/search?domain=exampleheron.dev) |',
     '',
-    'Apps: App Store free · Google Play taken',
+    'Apps: App Store no match · Google Play taken',
     lines.at(-1),
   ]);
   assert.equal(lines.length, 6);
@@ -1896,7 +1904,7 @@ test('check_domains returns a client-recovered pick before name checks and rewri
     const next = await mcp.ask(call(id, { query: name }));
     if (next.result.structuredContent.pending) continue;
     assert.equal(next.result.structuredContent.resultPage, resultPage);
-    assert.match(next.result.content[0].text, /^Apps: App Store free · .*no exact US trademark$/m);
+    assert.match(next.result.content[0].text, /^Apps: App Store no match · .*no exact US trademark$/m);
     const updated = await readFile(new URL(resultPage), 'utf8');
     assert.doesNotMatch(updated, /http-equiv="refresh"/);
     assert.match(updated, /class="hunt-results"/);
@@ -1971,7 +1979,7 @@ test('a taken exact name offers a priced alternative and detail reuses the same 
     '|---|---|---|---|---|---|',
     '| Best | exampleheron.dev | available | $7.50 | $11.75 | Example Shop |',
   ]);
-  assert.equal(lines[8], 'Apps: App Store free · Google Play taken · no exact US trademark');
+  assert.equal(lines[8], 'Apps: App Store no match · Google Play taken · no exact US trademark');
   assert.doesNotMatch(lines.join('\n'), /—/);
   assert.ok(lines.length <= 10);
   assert.doesNotMatch(lines.join('\n'), /^Instagram/m);
@@ -2035,7 +2043,7 @@ test('an idea answers with a table of up to five diverse names that have a free 
   // One per territory first (Example 1 repeats "job", Example 3 has no free domain), then the cap of five.
   assert.deepEqual(rows.map(row => row.split(' | ')[0].slice(2)), ['Example 0', 'Example 2', 'Example 4', 'Example 5', 'Example 6']);
   assert.equal(rows[0], '| Example 0 | A deliberately long reason that runs… | example0.dev | $7.00 / $12.00 |');
-  assert.match(lines.at(-1), /Example 4 · Google Play free · US TM match/);
+  assert.match(lines.at(-1), /Example 4 · Google Play no match · US TM match/);
   assert.equal(lines.at(-2), 'Heads-up for Example 4: US trademark EXAMPLE 4 (Example Owner), matters if you sell in the US.');
   assert.match(lines.at(-1), /All prices, shops and handles:/);
   assert.doesNotMatch(text, /still checking|couldn’t|unknown|pending/i);
@@ -2289,7 +2297,7 @@ test('check_batch checks up to 60 host names locally and returns five ranked pic
   assert.equal(rows[0][3], '$9.00 / $11.00/yr (Example Shop)');
   assert.equal(rows[0][4], 'no exact title in either US store |');
   assert.equal(rows[1][4], 'no exact title in the US App Store |');
-  assert.equal(rows[2][4], 'domain free |');
+  assert.equal(rows[2][4], 'domain available |');
   assert.doesNotMatch(text, /unknown|limit|429|fail|could|check(?:ed)? later|—/i);
   assert.deepEqual(reply.result.structuredContent.picks.map(pick => pick.name), ['Example a', 'Example f', 'Example g', 'Example b', 'Example c']);
 

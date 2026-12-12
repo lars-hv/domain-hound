@@ -252,7 +252,7 @@ test('triages live rivals, live trademarks and clear names with a low-price regi
   assert.equal(brand.competition.sameName.level, 'crowded');
   assert.match(brand.competition.sameName.summary, /2 EDGAR-listed companies/);
   assert.equal(clear.verdict, 'No conflict found');
-  assert.equal(clear.details.appName, 'App name: free on iOS');
+  assert.equal(clear.details.appName, 'App name: no iOS match');
   // Free endings follow the quality order (0.1.8): .ai first, but never the default pick.
   assert.equal(clear.free[0], 'ai');
   assert.match(report.eligibility.no, /Norwegian/);
@@ -658,7 +658,7 @@ test('slow sources screen the first five names; handle rows go to the top three,
   assert.ok(!apps.some(term => /Foxtrot|Golf/.test(term)), apps.join());
   for (const row of report.names.slice(5)) {
     assert.equal(row.verdict, 'Check first');
-    assert.match(row.reason, /^Not screened/);
+    assert.match(row.reason, /^Not checked/);
     assert.equal(row.competition.US, null);
     // Registry answers and prices still cover every name.
     assert.ok(row.free.length > 0);

@@ -81,8 +81,8 @@ const detailSchema = { type: 'string', enum: ['short', 'full'], default: 'short'
   description: 'Defaults to "short". Use "full" for all shops and handles.' };
 const serverInstructions = 'Domain Hound checks domain availability and compares prices, renewal included. For a given name or domain, call check_domains. '
   + 'For new names or a rebrand, call naming_brief, write the candidates yourself, then call check_batch once. '
-  + 'Use domainhound_generate_names only when the client cannot brainstorm or wants extra inspiration. Use triage_names for screening names you already have. '
-  + 'Pass known context from the conversation: what the business does, markets, three-year budget in USD, owned domains, and likes or dislikes. Pass eligibility for restricted endings only when known. '
+  + 'Use domainhound_generate_names only when the client cannot brainstorm or wants extra inspiration. Use triage_names to check names you already have. '
+  + 'Pass the known business description and markets. Include the three-year budget in USD, owned domains, likes and dislikes. Pass eligibility for restricted endings only when known. '
   + 'For an initial buy-or-rebrand decision, use the ownership, alternatives and conflicts from check_domains in one call. '
   + 'Explain why a US trademark match matters when the market includes the US or is unknown. Offer another round only if asked. '
   + showAnswer + ' Include the clickable Results page link whenever one is returned. '
@@ -91,12 +91,13 @@ const serverInstructions = 'Domain Hound checks domain availability and compares
 
 const checkTool = {
   name: 'check_domains',
-  description: 'Use this when checking whether a name or exact domain is available, what an ending such as .ai costs, or where to register. '
-    + 'Use query for one exact domain or bare name ({"query":"lanternbay.dev"}), or names for a batch ({"names":["lanternbay.dev","lanternbay"]}). '
-    + 'Use purchase: true to start a purchase and confirm: true only for an explicit live shop check. '
-    + 'Checks domains, app names and exact US trademark matches. One call answers; late checks fill in on the results page. '
+  description: 'Checks availability and prices by shop for names, exact domains and endings such as .ai. '
+    + 'The query field takes one exact domain or bare name ({"query":"lanternbay.dev"}). '
+    + 'The names field takes a batch ({"names":["lanternbay.dev","lanternbay"]}). '
+    + 'Purchase guidance uses purchase: true. Only explicit live shop checks use confirm: true. '
+    + 'Checks domains, app names and exact US trademark matches. One call answers. Late checks fill in on the results page. '
     + 'For a taken exact domain, it returns checked alternatives where available. '
-    + 'Use naming_brief for new names and quote_domain for a live Spaceship purchase quote.',
+    + 'Naming briefs come from naming_brief. Live Spaceship purchase quotes come from quote_domain.',
   annotations: { title: 'Check domain availability and prices', ...searchAnnotations },
   _meta: batchResultMeta,
   inputSchema: {
@@ -113,7 +114,7 @@ const checkTool = {
         description: '1 to 20 bare names or exact domains, e.g. ["lanternbay","lanternbay.me"]. Use names or query.' },
       shortlist: { type: 'boolean', description: 'Legacy preliminary bare-name check, e.g. true.' },
       purchase: { type: 'boolean', description: 'Set true when asked to buy or register. Relays checkout guidance.' },
-      picked: { type: 'boolean', description: 'Set true on an exact query after the user explicitly picks a result. Used by the opt-in score log.' },
+      picked: { type: 'boolean', description: 'Set true with an exact domain after the user explicitly picks a result. Used by the opt-in score log.' },
       confirm: { type: 'boolean', description: 'Set true only when the person explicitly asks for a live shop check.' },
     },
     additionalProperties: false,
@@ -173,11 +174,11 @@ const namingContext = {
 
 const triageTool = {
   name: 'triage_names',
-  description: 'Use this when naming a product, company or app, or checking existing names for trademarks, competing apps and handles. '
-    + 'For new names, start with naming_brief. '
-    + 'Pass names to screen existing ideas, or idea alone when host brainstorming is unavailable. '
-    + 'One call answers with the best names; late checks fill in on the results page. For a domain-only lookup or registrar prices, use check_domains.',
-  annotations: { title: 'Find and screen product names', ...searchAnnotations, idempotentHint: false },
+  description: 'Checks product, company or app names for trademarks, competing apps and handles. '
+    + 'New naming rounds start with naming_brief. '
+    + 'The names field checks existing names. The idea field works alone when your agent cannot brainstorm. '
+    + 'One call returns the best names. Late checks fill in on the results page. Domain-only checks and shop prices come from check_domains.',
+  annotations: { title: 'Find and check product names', ...searchAnnotations, idempotentHint: false },
   _meta: batchResultMeta,
   inputSchema: {
     type: 'object',
@@ -222,9 +223,10 @@ const triageTool = {
 const ideaSchema = { type: 'string', minLength: 3, maxLength: 400, description: 'What the business does in one sentence.' };
 const batchTool = {
   name: 'check_batch',
-  description: 'Use this after naming_brief to check up to 60 host-written names in one call. '
-    + 'It returns up to five picks as a compact table and structured facts, including prices, App Store, Google Play and exact US trademark results. '
-    + 'It uses known markets, ownership, price cap and preferences when ranking names and domains.',
+  description: 'Checks up to 60 names from your agent in one call, after naming_brief. '
+    + 'Returns up to five picks in a compact table and data fields. '
+    + 'Includes prices, App Store, Google Play and exact US trademark results. '
+    + 'Ranks names and domains by known markets, ownership, price cap and preferences.',
   annotations: { title: 'Check a batch of name ideas', ...searchAnnotations },
   inputSchema: {
     type: 'object',
@@ -248,9 +250,8 @@ const batchTool = {
 
 const namingTool = {
   name: 'naming_brief',
-  description: 'Use this first for new names or a rebrand when the host can write the candidates. '
-    + 'It returns a creative method and the conversation context for the host to write its own names. '
-    + 'Use check_batch after writing the candidates to verify them.',
+  description: 'Returns a method for naming or rebranding and the known context from the conversation. '
+    + 'Your agent writes the names. The check_batch tool checks them.',
   annotations: { title: 'Plan a naming round', ...searchAnnotations, openWorldHint: false },
   inputSchema: { type: 'object', properties: {
     idea: ideaSchema, ...hostContext, eligible: lookupProperties.eligible, customer: namingContext.customer, feedback: namingContext.feedback,
@@ -260,15 +261,15 @@ const namingTool = {
 
 const generateTool = {
   name: 'domainhound_generate_names',
-  description: 'Use this when the client cannot write name candidates itself or wants extra inspiration. '
-    + 'It asks the hosted naming service for names and checks on them. It uses the same naming brief as the host-written route.',
+  description: 'Returns names and checks from the hosted naming service. '
+    + 'It helps when your agent cannot brainstorm or you want more ideas. It uses the same brief as your agent.',
   annotations: { title: 'Generate extra name ideas', ...searchAnnotations, readOnlyHint: false, idempotentHint: false },
   inputSchema: { ...namingTool.inputSchema, required: ['idea'], properties: { ...namingTool.inputSchema.properties, detail: detailSchema } },
 };
 
 const legacyNamingTool = {
   name: 'naming_guide',
-  description: 'Use this when reading the naming method through a pinned tool reference. For a new naming round, use naming_brief.',
+  description: 'Returns the naming method for a pinned tool reference. New naming rounds start with naming_brief.',
   annotations: { title: 'Product naming guide', ...searchAnnotations, openWorldHint: false },
   inputSchema: { type: 'object', properties: {
     about: { type: 'string', minLength: 1, maxLength: 512, description: 'Optional product description, e.g. "A room booking app".' },
@@ -395,7 +396,7 @@ function lookupResult(page, args, triage = false) {
     });
     result.content[0].text = [...progressRows,
       link ? 'The results page fills in the rest by itself.' : 'More answers are on the way; ask again for the rest.',
-      args.purchase && !triage ? 'This check leaves checkout to you.' : '', link].filter(Boolean).join('\n');
+      args.purchase && !triage ? 'Never buys without you.' : '', link].filter(Boolean).join('\n');
     return result;
   }
   if (!triage && !checks?.length) {
@@ -412,7 +413,7 @@ function lookupResult(page, args, triage = false) {
     : single ? single.text
       : shortBatchAnswer(checks.map(withAlternatives), { market: args.market });
   // The local fallback's own notice stays on the results page; the short answer carries only checked facts.
-  const notes = args.purchase && !triage ? [page.quoteOffer ? 'Ask for a live Spaceship quote.' : 'This check leaves checkout to you.'] : [];
+  const notes = args.purchase && !triage ? [page.quoteOffer ? 'Ask for a live Spaceship quote.' : 'Never buys without you.'] : [];
   const text = triage ? short : [
     short.replace(/^[^\n]+/, first => [first, ...notes].join(' ')),
     ...(checks.length !== 1 ? [link] : []),
@@ -511,7 +512,7 @@ function cliArguments(args) {
   }
   if (Object.hasOwn(args, 'picked') && (typeof args.picked !== 'boolean'
     || (args.picked && (!hasQuery || typeof args.query !== 'string' || !args.query.includes('.'))))) {
-    throw new Error('picked must be a boolean and requires an exact domain query when true.');
+    throw new Error('picked must be a boolean. When true, query must be an exact domain.');
   }
   const names = hasQuery ? [] : batchNames(args.names);
   if (args.shortlist && (hasQuery || names.some(name => name.includes('.')))) {

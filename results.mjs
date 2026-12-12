@@ -32,8 +32,8 @@ const fallbackShop = ending => ending === 'no' ? 'dynadot' : ending === 'so' ? '
 const markOf = row => row.competition?.US;
 // A check still running in the follow-up reads "still checking"; one that never answered reads "check incomplete".
 const waitingOn = (row, source) => Array.isArray(row.waiting) && row.waiting.includes(source);
-const notScreened = row => row.competition?.sameName?.summary === 'Not screened';
-const missing = (row, source) => waitingOn(row, source) ? 'still checking' : notScreened(row) ? 'not screened' : 'check incomplete';
+const notScreened = row => row.competition?.sameName?.summary === 'Not checked';
+const missing = (row, source) => waitingOn(row, source) ? 'still checking' : notScreened(row) ? 'not checked' : 'check incomplete';
 // EU and Norway marks appear once their key is set: a hit, [] for none, null for an incomplete check.
 const offices = [['EU', 'EU', 'EUIPO'], ['NO', 'Norway', 'Patentstyret']];
 const officeText = (row, office, name) => {
@@ -68,7 +68,7 @@ function scoreText(row) {
   if (score?.filtered) return 'Not scored: ' + plain(score.filtered) + '.';
   const headline = scoreHeadline(score);
   if (headline) return headline + ' · ' + plain(score.band) + (score.pending ? ' (still checking)' : '') + '.';
-  return row.verdict && notScreened(row) ? 'Name score: not screened (first five names only).' : null;
+  return row.verdict && notScreened(row) ? 'Name score: not checked (first five names only).' : null;
 }
 const scoreReasons = row => Array.isArray(row.score?.reasons) && !row.score.filtered ? row.score.reasons.map(plain) : [];
 const shortScore = row => Number.isInteger(row.score?.value) ? ' Name score ' + row.score.value + '/100, ' + plain(row.score.band) + '.'
@@ -317,7 +317,7 @@ function summary(groups, args, triage, selection, local = false) {
     const intro = picked.domain + ': ' + picked.status.toLowerCase() + '.' + price + (overBudget ? ' Over budget.' : '');
     const step = overBudget ? 'Next: try a cheaper domain.' : picked.checkout
       ? 'Next: [check at ' + plain(picked.shop) + '](' + picked.checkout + ').' : watch ?? 'Next: check another domain.';
-    return { lines: [...constraints, intro, ...(args.purchase ? ['This check leaves checkout to you.'] : []), step], savings: [] };
+    return { lines: [...constraints, intro, ...(args.purchase ? ['Never buys without you.'] : []), step], savings: [] };
   }
   const reason = evidenceText(wanted.row.reason).replace('David vs Goliath: ', 'Established rival: ');
   const keep = triage ? 'Keep ' + evidenceText(wanted.row.name) + '? ' + plain(wanted.row.verdict) + '. '
@@ -326,7 +326,7 @@ function summary(groups, args, triage, selection, local = false) {
     + (wanted.row.verdict === 'Avoid' && best ? (best.group.row.verdict === 'No conflict found' ? ' Best available alternative: ' : ' Next name to check: ')
       + plain(best.group.row.name) + '.' : '')
     + (picks.some(item => item.group === wanted) ? '' : ' | ' + signals(wanted, triage)) : null;
-  const next = watch ?? (!triage && args.shortlist ? 'Next: screen the best names.' : best ? 'Next: check your pick at the shop.' : 'Next: try another name.');
+  const next = watch ?? (!triage && args.shortlist ? 'Next: check the best names.' : best ? 'Next: check your pick at the shop.' : 'Next: try another name.');
   const caution = item => item.group.row.verdict === 'Check first' ? ' (Check first)' : '';
   const label = item => offerText(item.record, true) + caution(item);
   const offerLines = picks.map(({ group, record }, index) =>
@@ -359,7 +359,7 @@ function summary(groups, args, triage, selection, local = false) {
     value?.record !== best?.record || !best ? 'Best value: ' + (value ? value.record.domain + ', ' + cash(value.record.total) + ' in payments due in 3 years'
       + ' (' + value.record.priceLabel.toLowerCase() + priceDate(value.record) + (value.record.jump ? ', renewal jumps' : '') + ')'
       + caution(value) : 'needs a shop quote') + '.' : null,
-    (args.purchase ? 'This check leaves checkout to you. ' : '') + next + eligibility,
+    (args.purchase ? 'Never buys without you. ' : '') + next + eligibility,
   ];
   // Savings are page-only proof for each pick: dated list prices from at least three shops, never a pitch.
   const savings = picks.map(({ record }) => savingsLine(record)).filter(Boolean);
@@ -398,7 +398,7 @@ function markScreen(row, reason) {
   const rest = marksText(row, [...named, ...manual.map(([office]) => office)]);
   const [hit] = officeMarks(row);
   const link = hit && recordLink(hit.url);
-  return (named.length ? ' ' + named.map(office => office === 'NO' ? 'Norway' : office).join(' and ') + ' trademark screen.' : '')
+  return (named.length ? ' ' + named.map(office => office === 'NO' ? 'Norway' : office).join(' and ') + ' trademark check.' : '')
     + (rest ? ' ' + rest + '.' : '') + (link ? ' [' + plain(hit.office) + ' record](' + link + ').' : '')
     + manual.map(([, label, name]) => ' [' + name + '](' + trademarkSearches[label] + "): couldn't check.").join('');
 }
@@ -471,7 +471,7 @@ function trademarkSnapshot(row) {
   const found = value => value === true || (typeof value === 'string' && value.length > 0);
   if (found(comp.US) || keyed.some(([office]) => found(comp[office]))) return 'match found';
   if (['USPTO', ...keyed.map(([, , name]) => name)].some(name => waitingOn(row, name))) return 'still checking';
-  if (comp.US == null || keyed.some(([office]) => comp[office] == null)) return notScreened(row) ? 'not screened' : 'check incomplete';
+  if (comp.US == null || keyed.some(([office]) => comp[office] == null)) return notScreened(row) ? 'not checked' : 'check incomplete';
   return 'no ' + ['US', ...keyed.map(([, label]) => label)].join(' or ') + ' match';
 }
 
@@ -490,7 +490,7 @@ function nameSnapshot({ row, records }) {
     'Trademark ' + trademarkSnapshot(row),
     ...(row.meaning ? ['Meaning: check first'] : []),
     'Apps ' + (apps.some(value => value?.length) ? 'same-name listing' : apps.some(value => value == null)
-      ? (waitingOn(row, 'App Store') || waitingOn(row, 'Google Play') ? 'still checking' : notScreened(row) ? 'not screened' : 'check incomplete') : 'no match'),
+      ? (waitingOn(row, 'App Store') || waitingOn(row, 'Google Play') ? 'still checking' : notScreened(row) ? 'not checked' : 'check incomplete') : 'no match'),
     'Handles ' + (handles.length ? [taken ? taken + ' taken' : null,
       absent ? absent + ' with no profile found' : null, notSeen ? notSeen + ' with no page found in public archives' : null,
       checks ? "couldn't check " + checks : null].filter(Boolean).join(', ')
@@ -754,7 +754,7 @@ export function resultPages({ env = process.env,
       const { lines, savings, shortLines } = data.hosted ? { lines: data.lines, savings: [] } : watch ? { lines: data.say.split('\n'), savings: [] } : data.pending ? { lines: [
         ...(data.failed ? ['Some checks did not finish. Registry answers received are on the page.']
           : ['Still checking trademark, app and web sources. Registry answers so far are on the page.', 'The results page updates by itself.']),
-        ...(args.purchase ? ['This check leaves checkout to you.'] : []),
+        ...(args.purchase ? ['Never buys without you.'] : []),
       ], savings: [] } : local && !triage && groups.length === 1 && !args.confirm && !args.endings && args.budget == null
         ? localCheckSummary(groups[0], args, selection, data.priceListDate)
         : groups.length ? summary(groups, args, triage, selection, local)

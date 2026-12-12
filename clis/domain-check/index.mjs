@@ -12,7 +12,7 @@ import { applyLiveSite, asciiDomain, domainEnding, canRecommend, choosePick, def
   withPremiumRisk, withoutListPrice } from './name-search.mjs';
 import { bundledCatalog, catalogOffers, competitivePrices, datedListPrices, getNameCatalog, isListPriceUsable, refreshHostedPrices, refreshPrices } from './price-catalog.mjs';
 import { lookupRegistrations } from './registry.mjs';
-import { namingRecipe, purchaseLine } from './naming-method.mjs';
+import { namingRecipe } from './naming-method.mjs';
 import { progressReporter } from './progress.mjs';
 import { namePresence, triageNames } from './triage.mjs';
 import { validCandidate } from './name-score.mjs';
@@ -420,7 +420,7 @@ function compactAgentResult(groups, names, complete, checkedAt, batch, rateLimit
   const best = choosePick(confirmedPicks, { requested, eligible, budget })?.best;
   const result = {
     ...(!batch && names[0].includes('.') && {
-      purchaseAdvice: 'For a purchase request, include this sentence even when the domain is taken: ' + purchaseLine,
+      purchaseAdvice: 'For a purchase request, include this sentence even when the domain is taken: Never buys without you.',
     }),
     complete, checkedAt, ...(priceListDate && { priceListDate }), ...(best && { best }),
     eligibility: eligibilityNotes([...checkedEndings]),
@@ -656,12 +656,12 @@ async function retryGoogle(fast, remaining, options) {
 function agentArgs(args, options) {
   if (args.length === 2 && args[0] === '--names') return agentResult(args[1].split(','), options);
   if (args.length === 1 && !args[0].startsWith('-')) return agentResult(args[0], options);
-  return { error: 'Use --agent <query> or --agent --names a,b,c.' };
+  return { error: 'Use --agent <name-or-domain> or --agent --names a,b,c.' };
 }
 
 function workflowAgent(input) {
   let value;
-  try { value = JSON.parse(input); } catch { return { error: 'Provide a query or a list of names.' }; }
+  try { value = JSON.parse(input); } catch { return { error: 'Enter a name, a domain or a list of names.' }; }
   if (!value || typeof value !== 'object' ||
       Object.keys(value).some(key => !['query', 'names', 'endings', 'ai', 'eligible', 'confirm'].includes(key)) ||
       (Object.hasOwn(value, 'confirm') && typeof value.confirm !== 'boolean') ||
@@ -669,7 +669,7 @@ function workflowAgent(input) {
       !(typeof value.query === 'string' || Array.isArray(value.names)) ||
       (Object.hasOwn(value, 'ai') && typeof value.ai !== 'boolean') ||
       (Object.hasOwn(value, 'endings') && !validEndings(value.endings))) {
-    return { error: 'Provide either a query or a list of names.' };
+    return { error: 'Provide one name or domain in query, or a list in names.' };
   }
   const { confirm, ...rest } = value;
   return agentResult(value.query ?? value.names, { ...rest, browser: confirm === true });

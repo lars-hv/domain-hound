@@ -24,8 +24,8 @@ export const scopes = {
 // One short instruction per tool when no key is set. It never asks for the secret in chat.
 export function missingKeyText(tool) {
   return 'No Spaceship API key found. In Spaceship, create a key with only ' + scopes[tool].join(', ')
-    + '. Then set DOMAIN_HOUND_SPACESHIP_KEY and DOMAIN_HOUND_SPACESHIP_SECRET for the MCP server, or store both in the '
-    + 'macOS Keychain as shown under "Buy and set up" in the README. Never paste the secret into chat.';
+    + '. Then set DOMAIN_HOUND_SPACESHIP_KEY and DOMAIN_HOUND_SPACESHIP_SECRET for the MCP server. '
+    + 'You can also store both in the macOS Keychain. See "Buy and set up" in the README. Never paste the secret into chat.';
 }
 
 export class SpaceshipError extends Error {

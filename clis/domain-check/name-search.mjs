@@ -252,7 +252,7 @@ export function rankName(rows, requested = [], eligible = []) {
   return rows.map(row => {
     const { tld, exact, status, price = null, renewal = null } = row;
     const reason = status === 'premium' ? row.premium === 'risk' ? 'May be premium' : 'Premium price' : status === 'reserved' ? 'Not offered for registration'
-      : status === 'taken' ? 'Already registered'
+      : status === 'taken' ? 'Taken'
       : status === 'check-at-shop' ? 'Check at shop'
       : exact ? 'Exact name' : 'Name variation';
     return { ...row, ...termCosts(tld, price, renewal), reason, terms: facts[tld] ?? null,

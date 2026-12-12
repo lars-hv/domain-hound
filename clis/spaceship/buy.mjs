@@ -80,10 +80,10 @@ const per = years => years === 1 ? 'year' : years + ' years';
 
 // Last resort only, after a valid quote, when Spaceship's MCP cannot be used and nothing was submitted: the Spaceship search
 // page, where the person pays at checkout and checks the same limits themselves.
-export const checkoutHandoff = (quote, { max, cap }) => 'Buy it yourself at Spaceship: [' + quote.domain + ' at Spaceship]('
-  + checkoutUrl(quote.domain) + '). Before paying, check the same limits: ' + term(quote.years) + ', at most ' + usd(quote.amount)
-  + ' upfront (this quote; your max ' + usd(max) + ', cap ' + usd(cap) + '), renewal at most ' + usd(quote.renewal.amount) + ' per '
-  + per(quote.renewal.years) + ', WHOIS privacy on, auto-renew on. Stop if either price is higher or the term or settings differ. '
+export const checkoutHandoff = (quote, { max, cap }) => 'You buy at the shop. [' + quote.domain + ' at Spaceship]('
+  + checkoutUrl(quote.domain) + '). Check the term before paying: ' + term(quote.years) + '. Pay at most ' + usd(quote.amount)
+  + ' upfront (this quote, your max ' + usd(max) + ', cap ' + usd(cap) + '). Renewal is at most ' + usd(quote.renewal.amount) + ' per '
+  + per(quote.renewal.years) + '. WHOIS privacy and auto-renew must be on. Stop if either price is higher or the term or settings differ. '
   + 'Then ask Domain Hound to verify the domain '
   + 'before DNS setup.';
 
@@ -93,21 +93,21 @@ export function mcpHandoff(quote, { max, cap }) {
   const { domain } = quote;
   const args = 'domain ' + domain + ', ' + term(quote.years) + ', WHOIS privacy on, auto-renew on';
   return [
-    'Hand off to Spaceship’s own MCP. Domain Hound ordered nothing.',
+    'Your agent uses Spaceship’s tools. Domain Hound ordered nothing.',
     '1. Preview: call ' + spaceshipMcp.tool + ' with ' + args + ', and no confirmationToken. This registers nothing.',
     '2. Check the preview: exactly ' + domain + ', ' + term(quote.years) + ', the USD total upfront and the renewal. Stop if the upfront '
-      + 'total is above this quote ' + usd(quote.amount) + ', the person’s max ' + usd(max) + ' or Domain Hound’s cap ' + usd(cap)
-      + ', if the renewal is above ' + usd(quote.renewal.amount) + ' per ' + per(quote.renewal.years)
-      + ', or if the price or the payment method is missing. Require USD, WHOIS privacy and auto-renew in the preview.',
-    '3. Show the person the full confirmation and wait for their yes. Only then call ' + spaceshipMcp.tool + ' again with the exact '
+      + 'total exceeds the quote ' + usd(quote.amount) + ', the person’s max ' + usd(max) + ' or Domain Hound’s cap ' + usd(cap)
+      + '. Stop if renewal exceeds ' + usd(quote.renewal.amount) + ' per ' + per(quote.renewal.years)
+      + '. Stop if the price or payment method is missing. Require USD, WHOIS privacy and auto-renew in the preview.',
+    '3. Show the person the full confirmation and wait for their yes. Only then call ' + spaceshipMcp.tool + ' again. Use the exact '
       + 'same arguments, the confirmationToken from that preview and confirmationResponse: "accept". A fresh preview needs a fresh yes.',
-    '4. Poll ' + spaceshipMcp.poll + ' until the operation finishes. If the outcome is unclear, stop: no retry and no other route, '
-      + 'not here, not through Domain Hound, not at checkout. Tell the person to check orders in their Spaceship account.',
+    '4. Poll ' + spaceshipMcp.poll + ' until the operation finishes. Stop if the outcome is unclear. '
+      + 'Do not retry or switch tools or use checkout. Tell the person to check orders in their Spaceship account.',
     '5. After the operation succeeds, call setup_domain with domain ' + domain + ' and verify: true. Offer DNS setup only after it verifies.',
     'No Spaceship MCP? Connect it, then sign in when asked (' + spaceshipMcp.docs + '):',
     'Claude Code: `' + spaceshipMcp.claude + '`',
     'Codex: `' + spaceshipMcp.codex + '`',
-    'Last resort, only if Spaceship’s MCP cannot be used and nothing was submitted there: ' + checkoutHandoff(quote, { max, cap }),
+    'Last resort. Use only if your agent cannot use Spaceship’s tools and sent nothing there. ' + checkoutHandoff(quote, { max, cap }),
   ].join('\n');
 }
 
@@ -117,7 +117,7 @@ const estimateLine = quote => 'Quoted estimate, not the actual charge: ' + usd(q
   + 'Spaceship account shows it.';
 
 const refusal = (text, fields = {}) => ({ ok: false, ordered: false, say: text, ...fields });
-const checkAccount = 'Do not retry here, through Spaceship’s MCP or at checkout. Check orders in your Spaceship account first.';
+const checkAccount = 'Do not retry here, through your agent’s Spaceship tools or at checkout. Check orders in your Spaceship account first.';
 const alreadySent = (domain, prior) => refusal('An order for ' + domain + ' was already sent'
   + (prior?.status ? ' (' + prior.status + (prior.operationId ? ', operation ' + prior.operationId : '') + ')' : '')
   + '. Domain Hound never sends a second order. ' + checkAccount,
@@ -127,10 +127,9 @@ const alreadySent = (domain, prior) => refusal('An order for ' + domain + ' was 
 // that call may still be running, so the person gets the safe manual recovery.
 const inProgress = (domain, store, path) => refusal('Not ordered: another purchase of this domain is in progress (' + domain + '). '
   + 'Its claim ' + path + ' says "checking": that purchase is running its last price check and has sent no order. Domain Hound '
-  + 'sends no second order. Wait a minute and ask again. If no purchase is running (say, Domain Hound stopped mid-check): '
-  + 'stop every Domain Hound instance that uses ' + store.directory + ', check that the claim’s status is exactly "checking", '
-  + 'move the file out of that folder, then get a fresh quote. If the status is anything else, leave the file and check orders '
-  + 'in your Spaceship account.', { inProgress: true, claimPath: path });
+  + 'sends no second order. Wait a minute and ask again. If Domain Hound stopped mid-check, first make sure no purchase is running. '
+  + 'Stop every Domain Hound instance that uses ' + store.directory + '. Check that the claim’s status is exactly "checking". '
+  + 'Move the file out of that folder and get a fresh quote. For any other status, leave the file and check orders in your Spaceship account.', { inProgress: true, claimPath: path });
 
 // The answer for any existing claim: in progress while it is checking, already sent otherwise.
 async function blockedBy(domain, store) {
