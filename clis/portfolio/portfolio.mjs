@@ -15,9 +15,9 @@ const domainList = description => ({ type: 'array', minItems: 1, maxItems: maxSa
 
 export const portfolioTool = {
   name: 'my_domains',
-  description: 'Use this when checking expiry, renewal prices, DNS, site, TLS or email for domains the person owns. '
-    + 'Use domains to save confirmed domains locally, remove to drop them, or no arguments to recheck. '
-    + 'Use find: true to preview candidates from project files and Spaceship. Show the candidates and add only the domains the person confirms. Use check_domains to look at a new domain.',
+  description: 'Checks expiry, renewal prices, DNS, website, TLS and email for domains you own. '
+    + 'The domains field saves confirmed domains locally. The remove field drops them. No arguments recheck your list. '
+    + 'With find: true, it previews candidates from project files and Spaceship. Only confirmed domains join your list. New domains use check_domains.',
   annotations: { title: 'My domains', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   inputSchema: {
     type: 'object',

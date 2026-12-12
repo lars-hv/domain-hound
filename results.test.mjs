@@ -103,7 +103,7 @@ test('a partial shop quote keeps renewal unknown and an exact offer above budget
   assert.doesNotMatch(html, /query=reserved\.com/);
 
   const exact = await pages({ ...data, names: [data.names[0]] }, { budget: 10, purchase: true });
-  assert.match(exact.say, /Over budget\.\nThis check leaves checkout to you\.\nNext: try a cheaper domain\./);
+  assert.match(exact.say, /Over budget\.\nNever buys without you\.\nNext: try a cheaper domain\./);
   assert.doesNotMatch(exact.say, /https:\/\//);
 });
 
@@ -151,6 +151,7 @@ test('watch sends only an explicit news pre-flag and never puts contact details 
   assert.equal(sent[1].opts.method, 'POST');
   assert.equal(new Headers(sent[1].opts.headers).has('origin'), false);
   assert.match(signed.say, /Check your inbox to start watching\. Choose “Confirm watch only” or “Confirm watch \+ news”\./);
+  assert.match(signed.say, /Up to three emails per domain\. One to confirm, one about 5 days before it frees up, and one the day it's available\./);
   const { pages } = await tempPages(t);
   const result = await pages(signed, {}, { watch: true });
   const html = await readFile(new URL(result.resultPage), 'utf8');

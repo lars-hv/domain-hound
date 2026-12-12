@@ -480,7 +480,7 @@ export function assessRival(rival, evidence = new Map(), { now = Date.now(), ans
       1 - best.tranco.rank / 1e7));
   }
   if (best.crawl?.pages >= T.some.crawlPages) {
-    signals.push(signal(thousands(best.crawl.pages) + (best.crawl.limited ? '+' : '') + ' crawled pages', 'some', 0.5));
+    signals.push(signal(thousands(best.crawl.pages) + (best.crawl.limited ? '+' : '') + ' pages in Common Crawl', 'some', 0.5));
   }
   if (best.age && yearsSince(best.age.date, now) >= T.some.domainYears) {
     signals.push(signal('domain since ' + best.age.date.slice(0, 4), 'some', 0.3));

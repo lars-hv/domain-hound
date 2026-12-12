@@ -329,7 +329,7 @@ test('EU and Norwegian hits set the verdict and show office, mark, status, class
   assert.equal(report.sources.Patentstyret, 100);
   const pages = resultPages({ directory: fileURLToPath(new URL('results/', directory)), env: { DOMAIN_HOUND_OPEN: 'off' } });
   const page = await pages(report, { names: ['Quiet Wren', 'Velvet Lark', 'Amber Finch'] }, { triage: true });
-  assert.match(page.say, /Keep Quiet Wren\? Avoid\. Exact: QUIET WREN \(EUIPO registered, Example Holdings Ltd, 009\/042\)\..* EU trademark screen\./);
+  assert.match(page.say, /Keep Quiet Wren\? Avoid\. Exact: QUIET WREN \(EUIPO registered, Example Holdings Ltd, 009\/042\)\..* EU trademark check\./);
   assert.ok(page.say.includes('[EUIPO record](https://euipo.europa.eu/eSearch/#details/trademarks/019000001)'));
   const md = await readFile(fileURLToPath(page.resultPage).replace(/\.html$/, '.md'), 'utf8');
   assert.ok(md.includes('[EUIPO mark: Exact QUIET WREN, registered, classes 009/042](https://euipo.europa.eu/eSearch/#details/trademarks/019000001)'));

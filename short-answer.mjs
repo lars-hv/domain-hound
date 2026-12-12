@@ -8,7 +8,7 @@ import { fitsBudget, preferenceScore, usMarket } from './host-context.mjs';
 // failed, was blocked or is still running: that source is left out here and stays on the results page.
 // The closing instruction to the host travels as its own text block.
 export const doneGuidance = 'Share these checked facts and add up to two lines of tailored advice if useful. Do not call more tools unless the user asks. '
-  + 'For an exact domain that is taken, always show its best available alternative from the answer, even for a yes/no question. '
+  + 'If an exact domain is taken, show its best available alternative from the answer. Include it for yes/no questions too. '
   + 'Mention resale only if the user asks about buying the taken domain. '
   + 'Base factual claims on the listed checks. Omit unanswered app, trademark and profile sources entirely, including caveats.';
 
@@ -16,7 +16,7 @@ const plain = value => String(value ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/
 const usd = value => '$' + value.toFixed(2);
 const taken = row => ['taken', 'exact_match_found'].includes(row?.status);
 const free = row => ['not-found', 'no_match_found'].includes(row?.status);
-const empty = '—';
+const empty = 'Not shown';
 const cell = value => md(plain(value)) || empty;
 const maxSupportingLines = 2;
 const maxNames = 5;
@@ -67,9 +67,9 @@ const sources = check => ({
   play: check.googlePlay ?? check.nameChecks?.googlePlay,
   us: check.trademarks?.us ?? check.nameChecks?.trademarks?.us,
 });
-const appState = row => taken(row) ? 'taken' : free(row) ? 'free' : null;
+const appState = row => taken(row) ? 'taken' : free(row) ? 'no match' : null;
 
-// "Apps: App Store free · Google Play taken", from settled answers only.
+// "Apps: App Store no match · Google Play taken", from settled answers only.
 function appsLine(check) {
   const { app, play, us } = sources(check);
   const apps = [['App Store', app], ['Google Play', play]].flatMap(([label, row]) => appState(row) ? [label + ' ' + appState(row)] : []);
@@ -254,7 +254,7 @@ function shortWhy(text, words = 6) {
 function nameChecks(check) {
   const { app, play, us } = sources(check);
   const states = [appState(app), appState(play)];
-  const apps = states.every(state => state === 'free') ? ['apps free'] : states.every(state => state === 'taken') ? ['apps taken']
+  const apps = states.every(state => state === 'no match') ? ['no app matches'] : states.every(state => state === 'taken') ? ['apps taken']
     : [['App Store', states[0]], ['Google Play', states[1]]].flatMap(([label, state]) => state ? [label + ' ' + state] : []);
   const mark = us?.status === 'no_exact_match_found' ? ['no US TM match'] : us?.status === 'exact_match_found' ? ['US TM match'] : [];
   return [...apps, ...mark].join(' · ') || empty;

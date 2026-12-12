@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.27 - 2026-12-12
+
+- Copy: Domain Hound voice pass. Domains are Available or Taken, never free. One referral line and one buying line everywhere (Never buys without you). Watch emails: up to three per domain.
+
 ## 0.1.26
 
 - Recommend only prices observed in the last three days when any shop has one; older offers stay listed with their dates.

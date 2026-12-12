@@ -219,7 +219,7 @@ test('a checkout cell always links a trusted shop search, never an empty or null
   assert.ok(norway.includes('[lanternbay.no](https://www.dynadot.com/domain/search?domain=lanternbay.no)'), norway);
   // Without eligibility .no gets no link and no price.
   const blocked = screen({ name: 'Lantern Bay', free: ['no'] });
-  assert.match(blocked, /\.no not eligible: needs Norwegian org\/ID \| — \|/);
+  assert.match(blocked, /\.no not eligible: needs Norwegian org\/ID \| No link \|/);
   assert.doesNotMatch(blocked, /\$7\.91/);
 });
 
@@ -257,7 +257,7 @@ test('an exact .com adds one list-price line for the other endings and a benchma
   assert.deepEqual(Object.keys(result.otherEndings), ['ai', 'io', 'dev', 'app', 'co', 'so', 'sh', 'tech']);
   assert.deepEqual(result.otherEndings.ai, { now: 159.96, renew: 159.96, y3: 319.92, term: 2, shop: 'Dynadot', priceAt: day });
   const display = displayOf(result);
-  assert.match(display, /^\*\*lanternbay\.com is taken\. This check leaves checkout to you\.\*\*/);
+  assert.match(display, /^\*\*lanternbay\.com is taken\. Never buys without you\.\*\*/);
   assert.match(display, new RegExp('^Standard \\.com list price \\(benchmark from ' + day + ', USD ex\\. VAT\\): \\$9\\.48/\\$10\\.68\\.$', 'm'));
   const other = display.split('\n').filter(line => line.startsWith('Other endings'));
   assert.equal(other.length, 1);

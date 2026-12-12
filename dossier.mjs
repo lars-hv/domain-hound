@@ -4,10 +4,10 @@ import { dnsNeed } from './clis/domain-check/prices.mjs';
 
 export const dossierTool = {
   name: 'taken_domain_dossier',
-  description: 'Use this when investigating a taken domain’s ownership, sale listing or likely price range. Checks registry and public site evidence, '
-    + 'and finds up to three available alternatives with upfront, renewal and three-year prices and a quick trademark, app and rival screen. '
-    + 'Use it for a specific request about the owner, sale price, or an offer draft. An initial buy-or-rebrand question uses check_domains. '
-    + 'For release alerts use watch_domain. Keep maxBudget private and never send an offer draft.',
+  description: 'Checks registry and public site evidence for a taken domain’s owner, sale listing and likely price. '
+    + 'Returns up to three available alternatives with upfront, renewal and three-year prices. It checks trademarks, apps and rivals. '
+    + 'An offer draft stays in the result. The maxBudget field stays private. '
+    + 'An initial buy-or-rebrand question uses check_domains. Release alerts use watch_domain.',
   annotations: { title: 'Taken domain dossier', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   inputSchema: {
     type: 'object',
@@ -24,7 +24,7 @@ export const dossierTool = {
 const day = value => typeof value === 'string' ? value.slice(0, 10) : null;
 const time = value => typeof value === 'string' ? value.slice(0, 19).replace('T', ' ') + ' UTC' : 'unknown time';
 const money = value => '$' + Number(value).toFixed(2).replace(/\.00$/, '');
-const trackText = { listed: 'listed for sale', 'not-listed': 'no verified listing found', expiring: 'expiring', available: 'not registered',
+const trackText = { listed: 'listed for sale', 'not-listed': 'no verified listing found', expiring: 'expiring', available: 'Available',
   unknown: 'unknown' };
 
 function source(label, url) {
@@ -38,7 +38,7 @@ function registryLine({ registry: r }) {
     r.status.length && 'status ' + md(r.status.join(', '))].filter(Boolean);
   const evidence = source(r.source?.method?.toUpperCase() ?? 'no registry answer', r.source?.url);
   const description = r.registered === 'unknown' ? 'no answer (' + md(r.reason) + ')'
-    : r.registered === 'free' ? 'not registered' : facts.join(' · ') || 'registered, no details published';
+    : r.registered === 'free' ? 'Available' : facts.join(' · ') || 'Taken, no details published';
   return 'Registry: ' + description + '. ' + evidence + ', ' + time(r.checkedAt) + '.';
 }
 
@@ -93,7 +93,7 @@ function trackLine(data) {
     return 'Next: use watch_domain to watch for release. ' + (status ? 'The registry shows ' + status + '.' : '')
       + expiry + ' The registry did not give a release date.';
   }
-  if (data.track === 'available') return 'Next: the registry lists it as not registered. Check price with check_domains.';
+  if (data.track === 'available') return 'Next: the registry lists it as available. Check price with check_domains.';
   if (data.track === 'unknown') return 'Next: check registration once the registry responds.';
   if (data.drafts?.channel === 'marketplace') return 'Next: use the verified marketplace listing if you want to make an inquiry.';
   return 'Next: if you want to inquire, review the draft and use a public contact route.';
@@ -116,7 +116,7 @@ function costText(row) {
 }
 
 function screenText(screen, isBase = false) {
-  const name = isBase ? 'Base name screen' : 'Name screen';
+  const name = isBase ? 'Base name check' : 'Name check';
   if (!screen || screen.state !== 'settled') {
     return name + (screen?.state === 'unavailable' ? ' unavailable. ' : ' pending. ');
   }

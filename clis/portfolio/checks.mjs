@@ -80,7 +80,7 @@ export async function portfolioRegistry(domain, { deadline = performance.now() +
 export function readRegistry(facts, now) {
   if (!facts || facts.registered !== 'taken') {
     return { state: facts?.registered === 'free' ? 'problem' : 'unknown',
-      reason: facts?.registered === 'free' ? 'the registry has no record: not registered' : facts?.reason ?? 'no registry answer',
+      reason: facts?.registered === 'free' ? 'Available at the registry' : facts?.reason ?? 'no registry answer',
       registrar: null, created: null, expires: null, daysLeft: null, status: [], nameservers: facts?.nameservers ?? [],
       source: facts?.source ?? null };
   }

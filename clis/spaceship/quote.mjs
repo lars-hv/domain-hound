@@ -81,7 +81,7 @@ export async function liveOffer(domain, { client, registry, years, now = new Dat
   const offer = readOffer(domain, availability, pricing, years);
   const checkedAt = now.toISOString();
   if (offer.status === 'available' && registryStatus === 'taken') {
-    return { status: 'taken', domain, registry: registryStatus, checkedAt, reason: 'The registry lists it as registered.' };
+    return { status: 'taken', domain, registry: registryStatus, checkedAt, reason: 'Taken at the registry.' };
   }
   return { ...offer, domain, registry: registryStatus, checkedAt };
 }

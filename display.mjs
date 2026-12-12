@@ -6,7 +6,7 @@ import { purchaseLine } from './clis/domain-check/naming-method.mjs';
 
 export { purchaseLine, showAsIs } from './clis/domain-check/naming-method.mjs';
 import { compareScores } from './clis/domain-check/name-score.mjs';
-export const neverBuys = 'This check leaves checkout to you; open the link to buy.';
+export const neverBuys = 'Never buys without you.';
 export const attribution = 'via domainhound.dev';
 export const localCheckNotice = 'Checked on your machine; the shared price list was unreachable.';
 
@@ -33,7 +33,7 @@ const label = name => normalizeName(String(name ?? '')) ?? String(name ?? '').no
 const fullDomain = (name, d) => d.includes('.') ? d : name + '.' + d;
 const suffix = domain => domain.endsWith('.co.uk') || domain === 'co.uk' ? 'co.uk' : domain.split('.').at(-1);
 const registered = (row, ending) => row.taken?.includes(ending) || row.resale?.includes(ending);
-const checkoutLimitation = 'This check leaves checkout to you.';
+const checkoutLimitation = 'Never buys without you.';
 const mayBePremium = 'may be premium, price at shop';
 
 // A name or domain in its own spelling with the ASCII form registrars use beside it: "grønn.no (xn--grnn-zua.no)".
@@ -212,7 +212,7 @@ function exactDisplay(result) {
     const live = !notEligible && !confirmed && result.liveCheck?.domain === domain ? liveCheckLine(result) : '';
     const date = listDate(result, offer);
     const ratio = jumpRatio(offer);
-    const checkout = notEligible ?? (link ? link + (shop ? ' at ' + md(shop) : '') : '—');
+    const checkout = notEligible ?? (link ? link + (shop ? ' at ' + md(shop) : '') : 'No link');
     const lines = [
       '**' + name + (free.prem ? ' is available, at a premium price.** ' : ' is available.** ')
         + (confirmed ? 'Price ' + priceLabel(free, shop) + '.'
@@ -222,8 +222,8 @@ function exactDisplay(result) {
       '| Domain | Today | Renewal | 3 years | Checkout |',
       '|---|---|---|---|---|',
       '| ' + name + ' | ' + (offer.now != null ? money(offer.now) + term : 'price at shop') + ' | '
-        + (offer.renew != null ? money(offer.renew) + (offer.term > 1 ? term : '/yr') : '—') + (ratio ? ', ' + ratio + 'x jump' : '')
-        + ' | ' + (offer.y3 != null ? money(offer.y3) : '—') + ' | ' + checkout + ' |',
+        + (offer.renew != null ? money(offer.renew) + (offer.term > 1 ? term : '/yr') : 'No quote') + (ratio ? ', ' + ratio + 'x jump' : '')
+        + ' | ' + (offer.y3 != null ? money(offer.y3) : 'No quote') + ' | ' + checkout + ' |',
       '',
       ...(live ? [live] : []),
       'USD ex. VAT.' + (confirmed ? '' : ' Estimate: the shop shows the final price.'),
@@ -366,7 +366,7 @@ export function checkDisplay(result, level = 0, purchase = false, preferred = []
     if (!reasons.has(reason)) reasons.set(reason, []);
     reasons.get(reason).push(ending.includes('.') ? ending : '.' + ending);
   }
-  for (const [reason, endings] of reasons) lines.push(endings.join(', ') + ' — ' + md(reason) + '.');
+  for (const [reason, endings] of reasons) lines.push(endings.join(', ') + '. ' + md(reason) + '.');
   if (result.complete === false) lines.push('Some checks did not finish in time; check those at a shop.');
   if (rows.length === 1) lines.push(...choiceLines(rows[0], listPrices, eligible, preferred, result.buyUrlTemplate, result.best));
   const best = result.best;
@@ -466,7 +466,7 @@ function topLines(result, showReason, showValue = true, preferred = []) {
     const value = !showValue ? '' : typeof row.bestValue === 'string'
       ? rowBestValue(result.names.find(candidate => candidate.name === row.name), result.prices)
       : row.bestValue && bestValueLine(row.bestValue.domain, row.bestValue);
-    return '- **' + nameLabel(row.name) + '** — ' + md(row.verdict) + domain + (showReason ? '. ' + md(row.reason) : '')
+    return '- **' + nameLabel(row.name) + '**. ' + md(row.verdict) + domain + (showReason ? '. ' + md(row.reason) : '')
       + (value ? '  \n  ' + value : '');
   })];
 }
@@ -496,8 +496,8 @@ export function triageDisplay(result, prior, { short = false, compact = false, p
   if (topPicks(result, preferred).length) {
     lines.push(...topLines(result, !prior && rows.length !== 5, !prior && rows.length !== 5, preferred), '');
   }
-  lines.push(prior ? '**Name screen** (USD ex. VAT, estimates)' :
-    '**Name screen** (USD ex. VAT; list prices, the shop shows the final price; 2y = each payment covers two years)');
+  lines.push(prior ? '**Name check** (USD ex. VAT, estimates)' :
+    '**Name check** (USD ex. VAT, list prices). The shop shows the final price. 2y means each payment covers two years.');
   if (result.eligibility) lines.push(eligibilityLine(result));
   lines.push('', '| Name | Verdict and reason | Available endings, one per line, today/renewal | Checkout | Search checks |',
     '|---|---|---|---|---|');
@@ -540,7 +540,7 @@ export function triageDisplay(result, prior, { short = false, compact = false, p
     if (!compact && taken.length) cell.push('earlier price, now taken: ' + taken.map(previous).join(', '));
     if (!compact && exact.length) cell.push('earlier shop quote: ' + exact.map(previous).join(', '));
     // The price stays on the ending's own line, so the checkout cell carries only the link.
-    const checkout = compact ? '—' : link ?? '—';
+    const checkout = compact ? 'Not shown' : link ?? 'No link';
     const value = !compact && rowBestValue(row, prices);
     const reason = compact ? shorten(String(row.reason ?? '').split(' · ', 1)[0], 80) : row.reason;
     const checks = compact ? checkLines(row, false).map(line => line.split(' · [search]', 1)[0]) : checkLines(row, short);
@@ -557,11 +557,11 @@ export function triageDisplay(result, prior, { short = false, compact = false, p
 const shorten = (value, length) => value.length > length ? value.slice(0, length - 1).trimEnd() + '…' : value;
 
 function denseDisplay(result, short = false, links = true) {
-  const heading = topPicks(result).length ? topLines(result, false).join('\n') : '**Name screen**';
+  const heading = topPicks(result).length ? topLines(result, false).join('\n') : '**Name check**';
   const results = (result.names ?? []).filter(Boolean);
   const checksFor = row => checkLines(row, short).map(line =>
     links ? line : line.replace(/\[([^\]]+)\]\(https:\/\/[^)]+\)/g, '$1'));
-  const names = results.map(row => '- **' + nameLabel(row.name) + '** — ' + md(row.verdict));
+  const names = results.map(row => '- **' + nameLabel(row.name) + '**. ' + md(row.verdict));
   const individual = names.map((name, index) => name + '  \n  ' + checksFor(results[index]).join('  \n  '));
   const groups = links ? [] : groupRows(results, checksFor);
   // A long group names its first and last name, so twenty long labels do not repeat in every heading.
@@ -686,8 +686,8 @@ export function checkText(result, shortlist = false, { purchase = false, preferr
       if (!groups.has(statusesText)) groups.set(statusesText, []);
       groups.get(statusesText).push(md(row.name));
     }
-    const lines = ['**Preliminary domain screen**', ...[...groups].map(([available, names]) =>
-      names.join(', ') + ' — ' + available)];
+    const lines = ['**Preliminary domain check**', ...[...groups].map(([available, names]) =>
+      names.join(', ') + '. ' + available)];
     if (result.eligibility) lines.push(eligibilityLine(result));
     const confirmed = shown.split('\n').filter(line => line.startsWith('Confirmed at ') || line.startsWith('Check at shop: ['));
     if (confirmed.length) lines.push(...confirmed);

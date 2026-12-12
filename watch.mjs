@@ -8,10 +8,10 @@ const consentTextVersion = 'news-v1';
 
 export const watchTool = {
   name: 'watch_domain',
-  description: 'Use this when the person asks to watch a taken domain for release. Use check_domains for ordinary availability checks. '
-    + 'Use only the email and optional name they gave for this submission. If the email is missing, ask once and never guess. '
-    + 'Before submitting, ask exactly: “' + newsQuestion + '” Pass news: true only on an explicit yes, or false if they decline or skip it. '
-    + 'Only the email confirmation can start news. Relay say as written.',
+  description: 'Previews release odds for a taken domain or starts a free watch. Ordinary availability checks use check_domains. '
+    + 'Signup uses only the email and optional name supplied for this watch. Without an email it returns a preview and asks for the address once. '
+    + 'Signup records the answer to this exact optional news question: “' + newsQuestion + '” The news field is true only after an explicit yes. It is false if declined or skipped. '
+    + 'Only the email confirmation can start news.',
   annotations: { title: 'Watch a domain', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   inputSchema: {
     type: 'object',
@@ -58,11 +58,11 @@ export async function watchDomain(input, { fetcher = globalThis.fetch, registry 
     ? 'taken' : registration?.status === 'free' ? 'free' : 'unverified';
   const expiryValue = registration?.expires;
   const expiry = expiryValue && Number.isFinite(Date.parse(expiryValue)) ? expiryValue.slice(0, 10) : null;
-  const odds = status === 'free' ? 'The registry lists it as free. Check the price at a shop.'
+  const odds = status === 'free' ? 'The registry lists it as available. Check the price at a shop.'
     : status === 'unverified' ? 'Release odds are unknown.'
       : siteState === 'live' ? 'Low near-term odds. The site is live.'
         : 'Release odds are unknown. Owners can renew after expiry.';
-  const lines = [domain + ': ' + status + ' | web: ' + siteState + ' | ' + (expiry ? 'expires ' + expiry : 'expiry unknown'), odds];
+  const lines = [domain + ': ' + (status === 'free' ? 'Available' : status === 'taken' ? 'Taken' : status) + ' | web: ' + siteState + ' | ' + (expiry ? 'expires ' + expiry : 'expiry unknown'), odds];
   let submission = 'needs-email';
   if (!email) {
     lines.push('Ask for the email address once.', newsQuestion,
@@ -81,7 +81,7 @@ export async function watchDomain(input, { fetcher = globalThis.fetch, registry 
     const accepted = response?.status === 202 && (await response.json().catch(() => null))?.ok === true;
     if (accepted) {
       submission = 'accepted';
-      lines.push('Check your inbox to start watching. Choose “Confirm watch only” or “Confirm watch + news”. Already watching? Your watch stays on.');
+      lines.push("Check your inbox to start watching. Choose “Confirm watch only” or “Confirm watch + news”. Already watching? Your watch stays on. Up to three emails per domain. One to confirm, one about 5 days before it frees up, and one the day it's available.");
     } else {
       submission = response?.status === 429 ? 'rate-limited' : 'unconfirmed';
       lines.push(response?.status === 429 ? 'Too many tries. Wait a minute.' : 'Signup could not be verified. Check your inbox before trying again.',

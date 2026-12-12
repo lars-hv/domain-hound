@@ -74,7 +74,7 @@ test('quote reads the exact live price, renewal and term, bound to an ID that ex
   const result = await h.call('quote_domain', { domain: 'lanternbay.com' });
   assert.match(text(result), /^lanternbay\.com: \$5\.98 now for 1 year, then \$10\.98 per year\. Standard price\./);
   assert.match(text(result), /Checked 12:00 UTC, quote expires 12:10 UTC\. Quote ID dhq-/);
-  assert.match(text(result), /To buy: show the person this exact quote/);
+  assert.match(text(result), /To buy, show the person this exact quote\./);
   // Documented endpoints, documented headers.
   const paths = h.mock.state.requests.map(row => row.method + ' ' + row.path);
   assert.ok(paths.includes('GET /v1/domains/lanternbay.com/available'));
@@ -104,7 +104,7 @@ test('no quote for a taken name, an unpriced premium, a non-USD price or a regis
   assert.match(text(await h.call('quote_domain', { domain: 'euro.com' })), /priced it in EUR/);
   // Without a valid quote there is nothing to check a checkout against, so no checkout link.
   for (const domain of ['fancy.com', 'euro.com']) {
-    assert.doesNotMatch(text(await h.call('quote_domain', { domain })), /spaceship\.com\/domain-search|Buy it yourself/);
+    assert.doesNotMatch(text(await h.call('quote_domain', { domain })), /spaceship\.com\/domain-search|You buy at the shop/);
   }
   const term = { period: { value: 1, unit: 'y' }, priceInDefaultCurrency: { finalPrice: { amount: '9.98', currency: 'USD' } } };
   const offerClient = { available: async domain => ({ domain, result: 'available' }),
@@ -112,7 +112,7 @@ test('no quote for a taken name, an unpriced premium, a non-USD price or a regis
   assert.equal((await liveOffer('gone.com', { client: offerClient, registry: async () => [{ status: 'free' }] })).status, 'available');
   const gone = await liveOffer('gone.com', { client: offerClient, registry: async () => [{ status: 'taken' }] });
   assert.equal(gone.status, 'taken');
-  assert.equal(gone.reason, 'The registry lists it as registered.');
+  assert.equal(gone.reason, 'Taken at the registry.');
   assert.equal(readOffer('gone.com', { domain: 'gone.com', result: 'available' },
     { domain: 'gone.com', priceClass: 'standard', prices: { register: [], renew: [] } }).status, 'unpriced');
 });
@@ -178,7 +178,7 @@ test('the explicit max and the configured cap both stop the order, and the agent
 
 const buyArgs = (quote, extra = {}) => ({ domain: quote.domain, quote_id: quote.id, max_usd: 20, ...extra });
 const noFallback = output => {
-  assert.doesNotMatch(output, /domain_register|spaceship\.com\/domain-search|claude mcp add|Buy it yourself/);
+  assert.doesNotMatch(output, /domain_register|spaceship\.com\/domain-search|claude mcp add|You buy at the shop/);
   assert.match(output, /Check orders in your Spaceship account first\./);
 };
 
@@ -198,23 +198,23 @@ test('without the exact env flag, no POST at the handler: buy hands off to Space
   const h = await harness(t);
   const quote = await quoted(h);
   const quoteText = text(await h.call('quote_domain', { domain: 'lanternbay.com' }));
-  assert.match(quoteText, /hands off to Spaceship’s own MCP \(domain_register\)/);
+  assert.match(quoteText, /hands off to Spaceship’s tools \(domain_register\)/);
   const result = await h.call('buy_domain', buyArgs(quote));
   const say = text(result);
   assert.match(say, /^lanternbay\.com: \$9\.98 now for 1 year, then \$12\.98 per year\. Standard price\. Re-checked 12:00 UTC, unchanged\. The quote is within the max of \$20\.00 and the cap of \$30\.00\./);
-  assert.match(say, /Hand off to Spaceship’s own MCP\. Domain Hound ordered nothing\./);
+  assert.match(say, /Your agent uses Spaceship’s tools\. Domain Hound ordered nothing\./);
   // Preview, check, the person's yes, accept with the same arguments and the bound token, poll, verify, then DNS.
   assert.match(say, /\n1\. Preview: call domain_register with domain lanternbay\.com, 1 year, WHOIS privacy on, auto-renew on, and no confirmationToken\. This registers nothing\.\n/);
-  assert.match(say, /\n2\. Check the preview: exactly lanternbay\.com, 1 year, the USD total upfront and the renewal\. Stop if the upfront total is above this quote \$9\.98, the person’s max \$20\.00 or Domain Hound’s cap \$30\.00, if the renewal is above \$12\.98 per year, or if the price or the payment method is missing\. Require USD, WHOIS privacy and auto-renew in the preview\.\n/);
-  assert.match(say, /\n3\. Show the person the full confirmation and wait for their yes\. Only then call domain_register again with the exact same arguments, the confirmationToken from that preview and confirmationResponse: "accept"\. A fresh preview needs a fresh yes\.\n/);
-  assert.match(say, /\n4\. Poll async_operation_get until the operation finishes\. If the outcome is unclear, stop: no retry and no other route/);
+  assert.match(say, /\n2\. Check the preview: exactly lanternbay\.com, 1 year, the USD total upfront and the renewal\. Stop if the upfront total exceeds the quote \$9\.98, the person’s max \$20\.00 or Domain Hound’s cap \$30\.00\. Stop if renewal exceeds \$12\.98 per year\. Stop if the price or payment method is missing\. Require USD, WHOIS privacy and auto-renew in the preview\.\n/);
+  assert.match(say, /\n3\. Show the person the full confirmation and wait for their yes\. Only then call domain_register again\. Use the exact same arguments, the confirmationToken from that preview and confirmationResponse: "accept"\. A fresh preview needs a fresh yes\.\n/);
+  assert.match(say, /\n4\. Poll async_operation_get until the operation finishes\. Stop if the outcome is unclear\. Do not retry or switch tools or use checkout\./);
   assert.match(say, /\n5\. After the operation succeeds, call setup_domain with domain lanternbay\.com and verify: true\. Offer DNS setup only after it verifies\.\n/);
   assert.ok(say.includes('(' + spaceshipMcp.docs + ')'));
   assert.ok(say.includes('Claude Code: `claude mcp add --transport http spaceship https://mcp.spaceship.com/mcp`'));
   assert.ok(say.includes('Codex: `codex mcp add spaceship --url https://mcp.spaceship.com/mcp`'));
   // Checkout comes last.
   const lines = say.replace(/\n\nvia domainhound\.dev$/, '').split('\n');
-  assert.match(lines.at(-1), /^Last resort, only if Spaceship’s MCP cannot be used and nothing was submitted there: Buy it yourself at Spaceship: \[lanternbay\.com at Spaceship\]\(https:\/\/www\.spaceship\.com\/domain-search\/\?query=lanternbay\.com\)\. Before paying, check the same limits: 1 year, at most \$9\.98 upfront \(this quote; your max \$20\.00, cap \$30\.00\), renewal at most \$12\.98 per year, WHOIS privacy on, auto-renew on\./);
+  assert.match(lines.at(-1), /^Last resort\. Use only if your agent cannot use Spaceship’s tools and sent nothing there\. You buy at the shop\. \[lanternbay\.com at Spaceship\]\(https:\/\/www\.spaceship\.com\/domain-search\/\?query=lanternbay\.com\)\. Check the term before paying: 1 year\. Pay at most \$9\.98 upfront \(this quote, your max \$20\.00, cap \$30\.00\)\. Renewal is at most \$12\.98 per year\. WHOIS privacy and auto-renew must be on\./);
   assert.equal(say.match(/spaceship\.com\/domain-search/g).length, 1);
   assert.deepEqual(data(result).ceilings, { quote: 998, max: 2000, cap: 3000 });
   assert.equal(h.mock.sent('POST').length, 0);
@@ -429,7 +429,7 @@ test('direct mode: a lost key after an unclear order still ends in the account c
   const other = await quoted(fresh, 'harborlane.com');
   const noKey = await fresh.handlers({}, {}, false)('buy_domain', buyArgs(other));
   assert.match(text(noKey), /No Spaceship API key found/);
-  assert.doesNotMatch(text(noKey), /spaceship\.com\/domain-search|Buy it yourself/);
+  assert.doesNotMatch(text(noKey), /spaceship\.com\/domain-search|You buy at the shop/);
 });
 
 test('direct mode: disk errors after the order keep the outcome, the account check and the claim', async t => {
@@ -494,18 +494,18 @@ test('setup_domain verify reads only and counts a purchase only when the registr
   const theirs = await h.call('setup_domain', { domain: 'elsewhere.com', verify: true });
   assert.equal(data(theirs).verified, false);
   assert.match(text(theirs), /not verified yet\. Do not count it as bought\.\nIt is not in this Spaceship account\./);
-  assert.match(text(theirs), /possibly to someone else/);
+  assert.match(text(theirs), /Someone else may own it\./);
   assert.doesNotMatch(text(theirs), /Next: set up/);
   // In the account but the registry does not confirm yet.
   h.mock.setDomain('pending.com');
   h.registryStatus.set('pending.com', 'free');
   const pending = await h.call('setup_domain', { domain: 'pending.com', verify: true });
   assert.equal(data(pending).verified, false);
-  assert.match(text(pending), /The registry still lists it as free\./);
+  assert.match(text(pending), /The registry still lists it as available\./);
   assert.equal((await h.call('setup_domain', { domain: 'lanternbay.com', verify: true, apply: true })).isError, true);
   assert.equal((await h.call('setup_domain', { domain: 'lanternbay.com', verify: false })).isError, true);
   assert.equal(h.mock.state.requests.filter(row => row.method !== 'GET').length, 0);
-  assert.match(setupTool.description, /With only verify: true it writes nothing: it looks the domain up at the registry/);
+  assert.match(setupTool.description, /With only verify: true, it reads the registry and Spaceship account without changing either\./);
 });
 
 test('credentials come from the environment, then the Keychain, and missing keys get one minimum-scope instruction', async t => {
@@ -529,12 +529,12 @@ test('advertises current purchase guidance on the purchase tools', () => {
   const tools = registeredTools([]);
   assert.deepEqual(tools.map(tool => tool.name), ['quote_domain', 'buy_domain', 'setup_domain', 'move_domain']);
   assert.match(buyTool.description, /COSTS MONEY/);
-  assert.match(buyTool.description, /accept.*approval/);
+  assert.match(buyTool.description, /Acceptance requires approval of the full confirmation shown to the buyer\./);
 });
 
 test('a free watched or exactly checked domain offers the quote in one line', () => {
-  const watched = withWatchQuoteOffer({ domain: 'lanternbay.com', status: 'free', say: 'lanternbay.com: free\nOdds.' });
-  assert.equal(watched.say, 'lanternbay.com: free\nOdds.\nWant the exact price from your own Spaceship account? Ask to quote lanternbay.com.');
+  const watched = withWatchQuoteOffer({ domain: 'lanternbay.com', status: 'free', say: 'lanternbay.com: Available\nOdds.' });
+  assert.equal(watched.say, 'lanternbay.com: Available\nOdds.\nWant the exact price from your own Spaceship account? Ask to quote lanternbay.com.');
   const taken = { domain: 'taken.com', status: 'taken', say: 'taken.com: taken' };
   assert.equal(withWatchQuoteOffer(taken), taken);
   const say = 'lanternbay.com: confirmed at shop.\nAll endings: [Results page](file:///tmp/x.html)';
@@ -758,10 +758,10 @@ test('a stale checking claim names its file and the safe recovery, blocks every 
     const say = text(blocked);
     assert.match(say, /another purchase of this domain is in progress/);
     assert.ok(say.includes(path), say);
-    assert.ok(say.includes('stop every Domain Hound instance that uses ' + h.directory), say);
+    assert.ok(say.includes('Stop every Domain Hound instance that uses ' + h.directory), say);
     assert.match(say, /status is exactly "checking"/);
-    assert.match(say, /move the file out of that folder, then get a fresh quote/);
-    assert.doesNotMatch(say, /already sent|domain_register|Buy it yourself/);
+    assert.match(say, /Move the file out of that folder and get a fresh quote\./);
+    assert.doesNotMatch(say, /already sent|domain_register|You buy at the shop/);
   }
   assert.equal(h.mock.sent('POST').length, 0);
   await rename(path, join(h.directory, 'stale-claim.json'));
@@ -921,7 +921,7 @@ test('a quote without a readable expiry counts as expired and orders nothing', a
 test('plugin.json describes the Spaceship MCP default, the direct opt-in and the checkout fallback; the README the claim states', async () => {
   const plugin = JSON.parse(await readFile(new URL('../../plugin.json', import.meta.url), 'utf8'));
   const long = plugin.extensions['com.openai'].interface.longDescription;
-  assert.match(long, /through Spaceship’s own MCP/);
+  assert.match(long, /through your agent using Spaceship’s tools/);
   assert.match(long, /Direct purchase is an opt-in/);
   assert.match(long, /Spaceship checkout is the fallback/);
   assert.doesNotMatch(long, /Payment happens at Spaceship checkout/);

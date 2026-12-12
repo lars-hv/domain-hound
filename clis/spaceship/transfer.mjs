@@ -118,9 +118,9 @@ const alreadySent = (domain, prior) => refusal('A transfer of ' + domain + ' was
   + '. Domain Hound never sends a second one. Follow it with move_domain and status: true. ' + checkAccount,
 { alreadySent: true, ...(prior?.operationId && { operationId: prior.operationId }) });
 const inProgress = (domain, store, path) => refusal('Not sent: another transfer of ' + domain + ' is in progress. Its claim ' + path
-  + ' says "checking": it is running its last price check and has sent nothing. Wait a minute and ask again. If no transfer is '
-  + 'running, stop every Domain Hound instance that uses ' + store.directory + ', check that the status is exactly "checking", move '
-  + 'the file out of that folder, then get a fresh quote.', { inProgress: true, claimPath: path });
+  + ' says "checking". It is running its last price check and has sent nothing. Wait a minute and ask again. '
+  + 'If no transfer is running, stop every Domain Hound instance that uses ' + store.directory + '. '
+  + 'Check that the status is exactly "checking". Move the file out of that folder and get a fresh quote.', { inProgress: true, claimPath: path });
 
 async function blockedBy(domain, store) {
   const key = transferClaimKey(domain);
@@ -132,17 +132,17 @@ async function blockedBy(domain, store) {
 // The default handoff: Spaceship's transfer checkout, where the person enters the auth code. Never through domain_register.
 export function checkoutHandoff(quote, { max, cap }) {
   const limits = 'exactly ' + quote.domain + ', the transfer adds ' + term(quote.years) + ', at most ' + usd(quote.amount)
-    + ' upfront (this quote; your max ' + usd(max) + ', cap ' + usd(cap) + '), renewal at most ' + usd(quote.renewal.amount) + ' per '
-    + per(quote.renewal.years) + ', WHOIS privacy on, auto-renew on';
+    + ' upfront (this quote, your max ' + usd(max) + ', cap ' + usd(cap) + '). Renewal is at most ' + usd(quote.renewal.amount) + ' per '
+    + per(quote.renewal.years) + '. WHOIS privacy and auto-renew must be on';
   return [
-    'Spaceship’s MCP has no incoming-transfer tool (tool reference checked ' + spaceshipMcpTransfer.checked + '). Do not use '
+    'Spaceship has no incoming-transfer tool for your agent (tool reference checked ' + spaceshipMcpTransfer.checked + '). Do not use '
       + 'domain_register: it registers new names and cannot move this one.',
     'Transfer it yourself at Spaceship: [Transfer ' + quote.domain + ' at Spaceship](' + spaceshipTransferPage + '). Enter the auth '
       + 'code there, never in this chat.',
     'Before starting, check Transfer Manager for any existing transfer. Before paying, check: ' + limits + '. Stop if anything differs' + (quote.promo ? ', or if checkout shows the regular price '
       + usd(quote.regular) + ' (the promotion ended)' : '') + '.',
-    'If your Spaceship MCP lists an incoming-transfer tool with a preview and a confirmation step, you may use it instead with the same '
-      + 'limits: preview, check, show the person, accept only after their yes.',
+    'Your agent can use a future Spaceship transfer tool if it previews the transfer and requires confirmation. '
+      + 'The same limits apply. Check the preview and show the person. Accept only after their yes.',
     'Afterwards, follow it with move_domain and status: true (no code needed).',
   ].join('\n');
 }

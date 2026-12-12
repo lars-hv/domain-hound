@@ -93,7 +93,7 @@ test('honors site crawler rules and leaves a disallowed page unread', async () =
   assert.equal(robotsAllow('User-agent: *\nDisallow: /', '/'), false);
   const blocked = await site({ 'https://example.com/': { blocked: true } });
   assert.equal(blocked.state, 'unknown');
-  assert.match(blocked.reason, /crawl rules/);
+  assert.match(blocked.reason, /Site rules/);
 });
 
 test('binds a sale statement and asking price to the exact domain', () => {
@@ -459,7 +459,7 @@ test('a hanging name screen still returns the priced alternatives and any settle
   assert.equal(data.priceContext.domain, 'example.xyz');
   const { dossierDisplay } = await import('./dossier.mjs');
   const display = dossierDisplay(data);
-  assert.match(display, /- Name screen pending\. getexample\.com \(\.com variant\): \$10 first year/);
+  assert.match(display, /- Name check pending\. getexample\.com \(\.com variant\): \$10 first year/);
   assert.match(display, /example\.dev \(pick for the exact name\)[^\n]+No conflict found in the sources checked/);
   const thrown = await buildDossier(domain, { ...quick, budgetMs: 700, alternatives: threeAlternatives,
     screen: async () => { throw Error('source down'); } });

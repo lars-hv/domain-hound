@@ -188,7 +188,7 @@ async function dnsStatus(domain, resolveNs) {
     const code = typeof error?.code === 'string' ? error.code : null;
     if (['ENOTFOUND', 'ENODATA'].includes(code)) return { reason: 'DNS returned no name servers', code };
     if (['ETIMEOUT', 'ECANCELLED'].includes(code)) return { reason: 'DNS timed out', code };
-    return { reason: 'DNS query failed', code };
+    return { reason: 'DNS check failed', code };
   }
 }
 

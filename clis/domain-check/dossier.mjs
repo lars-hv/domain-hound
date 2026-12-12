@@ -512,7 +512,7 @@ function bounded(promise, ms, fallback) {
 // The screen stops this long before the dossier deadline, so its own partial answer arrives before the cut.
 export const screenReserveMs = 400;
 const pendingScreen = { state: 'pending', verdict: null,
-  reason: 'Name screen still running at the deadline: no trademark, app or rival result yet' };
+  reason: 'Name check still running. No trademark, app or rival result yet' };
 
 // Older alternatives callers return a plain list; the engine returns rows, price context and the checked rows.
 const alternativesOf = value => Array.isArray(value) ? { rows: value, priceContext: null, results: [], endings: [] }
@@ -553,7 +553,7 @@ export async function buildDossier(domain, { maxBudget, budgetMs = totalBudgetMs
       const settled = await Promise.all(labels.map(label =>
         bounded(screens.get(label), Math.max(0, deadline - performance.now() - 50), undefined)));
       return new Map(labels.map((label, index) => [label, settled[index] === undefined ? pendingScreen
-        : settled[index] ?? { state: 'unavailable', verdict: null, reason: 'Name screen could not run' }]));
+        : settled[index] ?? { state: 'unavailable', verdict: null, reason: 'Name check could not run' }]));
     });
     const [registryResult, siteResult, listingRows, alternativeData, renewalResult, screenResults] = await Promise.all([
       registryRun, siteRun,

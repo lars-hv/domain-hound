@@ -167,7 +167,7 @@ export function batchAnswer({ picks }, { link } = {}) {
       : usd(now) + (Number.isFinite(renew) ? ' / ' + usd(renew) + '/yr' : '') + ' ('
         + (offerLink(offer, entry.domain.domain, offer.shop) ?? cell(offer.shop)) + (date ? ', ' + date : '') + ')';
     const checks = entry.found.length ? 'Near miss: ' + entry.found[0] : entry.clear.length ? entry.clear.join(' · ')
-      : entry.domain.status === 'owned' ? 'owned' : 'domain free';
+      : entry.domain.status === 'owned' ? 'owned' : 'domain available';
     return [cell(entry.name), ...(withWhy ? [shortWhy(entry.why) || ' '] : []), cell(entry.domain.domain), price, checks];
   });
   const line = cells => '| ' + cells.join(' | ') + ' |';

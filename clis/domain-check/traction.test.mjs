@@ -137,7 +137,7 @@ test('levels each signal at its threshold and separates silent sources from zero
   assert.equal(at({ tranco: 100_001 }).level, 'some');
   assert.equal(at({ tranco: null, crawl: { pages: 199 } }).level, 'none');
   assert.equal(at({ tranco: null, crawl: { pages: 200 } }).level, 'some');
-  assert.equal(at({ tranco: null, crawl: { pages: 1000, limited: true } }).signals[0].text, '1,000+ crawled pages');
+  assert.equal(at({ tranco: null, crawl: { pages: 1000, limited: true } }).signals[0].text, '1,000+ pages in Common Crawl');
   assert.equal(at({ tranco: null, registered: '2023-11-25' }).level, 'none');
   assert.deepEqual(at({ tranco: null, registered: '2023-11-24' }).signals, [{ text: 'domain since 2023', level: 'some' }]);
   // Domain age counts only with a live site.
