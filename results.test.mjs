@@ -17,7 +17,8 @@ const fixtures = {
     ai: { now: 170, renew: 180, term: 2, shop: 'Spaceship' }, io: { now: 18, renew: 42, jump: true, shop: 'Spaceship' } },
   names: [{ name: 'Paper Heron', verdict: 'Avoid', reason: 'Same-name rival <script>alert(1)</script>',
     taken: ['com'], shop_check: ['app'], likely_free: ['app'], free: ['no', 'ai', 'io'], premium: ['me'],
-    competition: { AppStore: [], GooglePlay: null, US: 'Exact: Paper Heron (Example Inc., 009)' } },
+    competition: { AppStore: [], GooglePlay: null, US: 'Exact: Paper Heron (Example Inc., 009)' },
+    details: { sites: { com: { state: 'live', host: 'paperheron.com', title: '“Paper Heron”\nhttps://example.test/' } } } },
   { name: 'Cedar Heron', verdict: 'No conflict found', reason: 'No US mark, same-name app or active company found',
     free: ['no', 'com', 'ai', 'io'], taken: ['me'], competition: { AppStore: [], GooglePlay: [], US: [] } }],
 };
@@ -55,6 +56,8 @@ test('the short recommendation obeys scope while both receipts retain every endi
   assert.match(html, /possibly available by DNS/);
   assert.match(html, /needs|eligibility required/);
   assert.match(html, /https:\/\/www\.spaceship\.com\/domain-search\/\?query=cedarheron\.com/);
+  assert.ok(html.includes('<p>Site title · “Paper Heron”</p>'));
+  assert.match(md, /^- Site title · “Paper Heron”$/m);
   assert.equal([...html.matchAll(/<script\b/g)].length, 1, 'only the fixed reader clock runs');
   assert.doesNotMatch(html, /<script>alert|query=cedarheron\.no|query=paperheron\.com/);
   assert.match(md, /cedarheron\.com \| \$12\.00 \| \$14\.00/);

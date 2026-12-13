@@ -1,4 +1,4 @@
-import { brandConflict, sourceLinks, whoElse } from './name-context.mjs';
+import { brandConflict, quotedSiteTitle, sourceLinks, whoElse } from './name-context.mjs';
 import { registrySource } from './context-sources.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
@@ -437,10 +437,11 @@ function details(group) {
     ...android.map(value => ['Android: ' + titleAndLink(value)[0], titleAndLink(value)[1]]),
     ...[...(comp.sameName?.Norway ?? []), ...(comp.sameName?.EDGAR ?? [])].map(company => [plain(
       [company.name, company.employees != null ? company.employees + ' employees' : null].filter(Boolean).join(', ')), httpsLink(company.url)]),
-    ...group.records.filter(row => row.site).map(({ domain, site }) => [
-      (site.host ?? domain) + ': ' + (site.state === 'unknown' ? 'site did not answer in time' : plain(site.state ?? site))
-        + (site.title ? ', ' + plain(site.title) : ''),
-      httpsLink('https://' + (site.host ?? domain))]),
+    ...group.records.filter(row => row.site).flatMap(({ domain, site }) => [
+      [(site.host ?? domain) + ': ' + (site.state === 'unknown' ? 'site did not answer in time' : plain(site.state ?? site)),
+        httpsLink('https://' + (site.host ?? domain))],
+      [siteTitleEvidence(site)],
+    ]),
     ['Web search: ' + plain(row.google?.why === 'still checking' ? 'still checking' : row.google?.result ?? 'check incomplete'), httpsLink(row.google?.link)],
     ...(waitingOn(row, 'websites') ? [['Websites on taken endings: still checking']] : []),
     ['iOS search', 'https://apps.apple.com/us/iphone/search?term=' + encodeURIComponent(row.name)],
@@ -572,6 +573,11 @@ function hostedNameChecks(details, pending) {
   }).join('') + '</dl></div>';
 }
 
+function siteTitleEvidence(site) {
+  const title = quotedSiteTitle(site);
+  return title ? 'Site title · ' + title : '';
+}
+
 function checkedEvidence(check, rows, pick) {
   const makeSource = (label, url, date) => [url?.startsWith('https://') ? '[' + label + '](' + url.replaceAll('(', '%28').replaceAll(')', '%29') + ')'
     : label + (url ? ' (' + url + ')' : ''), date].filter(Boolean).join(' · ');
@@ -585,6 +591,7 @@ function checkedEvidence(check, rows, pick) {
     check.advice && makeSource('Example', check.advice.source, check.advice.checkedAt),
     check.advice?.price && makeSource('Price that prompted the alternative', check.advice.price.source, check.advice.price.checkedAt),
     ...sourceLinks(check.context).map(row => makeSource(row.label ?? row.name ?? row.platform ?? new URL(row.url).hostname, row.url, row.checkedAt)),
+    siteTitleEvidence(check.context?.site),
     ...[['App Store', app], ['Google Play', play], ['US trademark', mark]].flatMap(([label, row]) => row?.source
       ? [makeSource(label, row.source, row.checkedAt)] : []),
     ...rows.flatMap(row => [

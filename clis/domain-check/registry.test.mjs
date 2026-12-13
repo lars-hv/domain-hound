@@ -1,8 +1,12 @@
 import '../../test-support/isolated-cache.mjs';
 import assert from 'node:assert/strict';
+import { Resolver } from 'node:dns/promises';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -54,6 +58,77 @@ test('routes .co directly and settles a rate-limited .me/.io batch via registry 
 });
 
 const identityBatch = domains => domains.map(domain => ({ domain, tld: domain.split('.').at(-1) }));
+
+const co = [{ domain: 'example.co', tld: 'co' }];
+const rdapOptions = { directory: null, dnsFirst: false, rdapAttempts: 1, resolveNs: async () => [] };
+const redirect = (location, status = 302) => new Response(null, { status, headers: { Location: location } });
+
+test('RDAP follows three public HTTPS redirects with one deadline and preserves the registry answer', async () => {
+  const requests = [];
+  const expires = '2028-01-01T00:00:00Z';
+  const replies = [redirect('/rdap/example.co', 301), redirect('https://registry.example.org/next', 307),
+    redirect('./final', 308), Response.json({ events: [{ eventAction: 'expiration', eventDate: expires }] })];
+  const [result] = await lookupRegistrations(co, { ...rdapOptions, readExpiry: true, fetcher: async (url, init) => {
+    requests.push({ url, ...init });
+    return replies.shift();
+  } });
+  assert.deepEqual(result, { status: 'taken', source: 'rdap', forSale: false, expires });
+  assert.deepEqual(requests.map(row => row.url), ['https://rdap.registry.co/co/domain/example.co',
+    'https://rdap.registry.co/rdap/example.co', 'https://registry.example.org/next', 'https://registry.example.org/final']);
+  assert.ok(requests.every(row => row.redirect === 'manual' && row.signal === requests[0].signal));
+});
+
+test('RDAP stops a redirect chain after three hops', async () => {
+  let requests = 0;
+  const [result] = await lookupRegistrations(co, { ...rdapOptions,
+    fetcher: async () => redirect('/rdap/hop-' + ++requests) });
+  assert.equal(result.status, 'unknown');
+  assert.equal(requests, 4);
+});
+
+test('RDAP rejects insecure and local redirect destinations before calling fetch', async () => {
+  for (const location of ['http://registry.example.org/', 'https://192.0.2.15/', 'https://[2001:db8::1]/',
+    'https://localhost./', 'https://user@registry.example.org/']) {
+    const requests = [];
+    const [result] = await lookupRegistrations(co, { ...rdapOptions, fetcher: async (url, init) => {
+      requests.push([url, init.redirect]);
+      return redirect(location);
+    } });
+    assert.equal(result.status, 'unknown', location);
+    assert.deepEqual(requests, [['https://rdap.registry.co/co/domain/example.co', 'manual']], location);
+  }
+});
+
+test('the RDAP socket uses only public DNS answers at each hop', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const initial = 'rdap.registry.co';
+  const next = 'registry.example.org';
+  const publicAddress = '8.8.8.8';
+  const resolved = [];
+  t.mock.method(Resolver.prototype, 'resolve4', async host => {
+    resolved.push(host);
+    return host === initial ? [publicAddress, '10.0.0.2'] : ['127.0.0.2', '169.254.0.2'];
+  });
+  t.mock.method(Resolver.prototype, 'resolve6', async host => host === initial ? [] : ['fe80::1', 'fc00::1', '::1']);
+  const connections = [];
+  t.mock.method(https, 'get', (url, { lookup }, receive) => {
+    const request = new EventEmitter();
+    const { hostname } = new URL(url);
+    lookup(hostname, { all: true }, (error, addresses) => {
+      if (error) return request.emit('error', error);
+      connections.push({ hostname, addresses });
+      receive(Object.assign(Readable.from([]), {
+        statusCode: 302, headers: { location: 'https://' + next + '/domain/example.co' },
+      }));
+    });
+    return request;
+  });
+  const [result] = await lookupRegistrations(co, { ...rdapOptions, queryWhois: async () => '' });
+  assert.equal(result.status, 'unknown');
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(resolved, [initial, next]);
+  assert.deepEqual(connections, [{ hostname: initial, addresses: [{ address: publicAddress, family: 4 }] }]);
+});
 
 test('while Identity Digital RDAP cools down, .ai/.io/.me go to their IANA-listed WHOIS hosts, paced per host', async t => {
   resetWhoisPacing();
