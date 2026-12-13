@@ -1,8 +1,10 @@
 import { Resolver } from 'node:dns/promises';
-import { createConnection } from 'node:net';
+import https from 'node:https';
+import { createConnection, isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { saleSignal } from './parking.mjs';
 import { cacheDir, mapLimit, readCache, writeCache } from './cache.mjs';
+import { lookupPublic } from './com-site.mjs';
 
 export const bootstrapUrl = 'https://data.iana.org/rdap/dns.json';
 // Cache confirmed availability for ten minutes, or thirty for Google Registry. A taken result lasts a day.
@@ -122,6 +124,54 @@ export function rdapDomainUrl(base, domain) {
   return base.replace(/\/?$/, '/') + 'domain/' + encodeURIComponent(domain);
 }
 
+const rdapRedirects = new Set([301, 302, 303, 307, 308]);
+const maxRdapRedirects = 3;
+const maxRdapBytes = 1_000_000;
+const rdapHeaders = { Accept: 'application/rdap+json, application/json' };
+
+async function readRdapResponse(response) {
+  const { statusCode: status, headers } = response;
+  if (status !== 200 && status !== 404) {
+    response.destroy();
+    return new Response(null, { status, headers });
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response) {
+    size += chunk.length;
+    if (size > maxRdapBytes) throw new Error('Registry response too large');
+    chunks.push(chunk);
+  }
+  return new Response(Buffer.concat(chunks), { status, headers });
+}
+
+function requestRdap(url, { signal, headers }) {
+  // Resolve only through the socket's lookup so it connects to an address that was checked.
+  return new Promise((resolve, reject) => {
+    https.get(url, {
+      signal, lookup: lookupPublic(signal), agent: false,
+      headers: { ...headers, 'Accept-Encoding': 'identity', 'User-Agent': 'DomainHound (+https://domainhound.dev)' },
+    }, response => readRdapResponse(response).then(resolve, reject)).on('error', reject);
+  });
+}
+
+async function fetchRdap(start, fetcher, signal) {
+  const request = fetcher === globalThis.fetch ? requestRdap : fetcher;
+  let url = new URL(start);
+  for (let hops = 0; hops <= maxRdapRedirects; hops++) {
+    const host = url.hostname.replace(/\.$/, '');
+    if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.') ||
+        isIP(host) || host.startsWith('[') || host.endsWith('.localhost')) return null;
+    signal.throwIfAborted();
+    const response = await request(url.href, { redirect: 'manual', headers: rdapHeaders, signal });
+    if (!rdapRedirects.has(response.status)) return response;
+    const location = response.headers?.get('location');
+    await response.body?.cancel().catch(() => {});
+    if (!location || hops === maxRdapRedirects) return null;
+    try { url = new URL(location, url); } catch { return null; }
+  }
+}
+
 export async function bootstrap(directory, fetcher, now, timeLeft) {
   const saved = await readCache(directory, 'iana.json');
   const day = 86_400_000;
@@ -130,8 +180,8 @@ export async function bootstrap(directory, fetcher, now, timeLeft) {
   try {
     const wait = Math.min(1800, timeLeft());
     if (wait <= 0) return Array.isArray(saved?.value) ? saved.value : null;
-    const reply = await fetcher(bootstrapUrl, { signal: AbortSignal.timeout(wait) });
-    if (reply.ok) {
+    const reply = await fetchRdap(bootstrapUrl, fetcher, AbortSignal.timeout(wait));
+    if (reply?.ok) {
       const { services } = await reply.json();
       if (Array.isArray(services)) {
         await writeCache(directory, 'iana.json', { savedAt: now.getTime(), value: services }).catch(() => {});
@@ -323,10 +373,9 @@ async function lookupRdap(base, domain, fetcher, timeLeft, readExpiry, pause, re
     if (timeLeft() <= 0) return last;
     let wait = retryWait(null, attempt);
     try {
-      const response = await fetcher(rdapDomainUrl(base, domain), {
-        headers: { Accept: 'application/rdap+json, application/json' },
-        signal: AbortSignal.timeout(Math.min(1900, timeLeft() || 1)),
-      });
+      const response = await fetchRdap(rdapDomainUrl(base, domain), fetcher,
+        AbortSignal.timeout(Math.min(1900, timeLeft() || 1)));
+      if (!response) return unknown('rdap', 'Registry RDAP address or redirect was refused');
       const { status } = response;
       if (status === 200) {
         const data = await response.json().catch(() => null);
