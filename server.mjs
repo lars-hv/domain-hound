@@ -1,5 +1,5 @@
 import { shopSearchUrl, shops } from './clis/domain-check/prices.mjs';
-import { answerPolicy, affordableAdvice, appleSource, closeLabels, preferredEndings, saleFrom } from './name-context.mjs';
+import { answerPolicy, affordableAdvice, appleSource, closeLabels, preferredEndings, saleFrom, siteHolder } from './name-context.mjs';
 import { publicSources, registrySource } from './context-sources.mjs';
 import { portfolioDomain } from './clis/portfolio/store.mjs';
 import { fitsBudget, hostContext, marketEndings, namingDislikes, preferenceScore, rolePreference, validateHostContext } from './host-context.mjs';
@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { checkSocialHandles, handlePriorities, pendingHandleRows, requestPlatforms } from './clis/domain-check/handles.mjs';
 import { progressPrefix } from './clis/domain-check/progress.mjs';
-import { attributed, errorText, localCheckNotice, md, progressText } from './display.mjs';
+import { attributed, attribution, errorText, localCheckNotice, md, progressText } from './display.mjs';
 import { resultPages, resultsLine, shortPresentation } from './results.mjs';
 import { watchDomain, watchTool } from './watch.mjs';
 import { callPurchaseTool, purchaseToolNames, registeredTools, withCheckQuoteOffer, withWatchQuoteOffer } from './clis/spaceship/tools.mjs';
@@ -367,6 +367,16 @@ function compactTrademarks(trademarks, full) {
 function lookupResult(page, args, triage = false) {
   const result = toolResult(JSON.stringify(page));
   if (args.detail === 'full') {
+    const sites = triage ? [] : (page.checks ?? page.nameEvidence ?? []).flatMap(({ context }) => {
+      const holder = siteHolder(context?.site, context?.listing);
+      return context?.domain && holder ? [md(context.domain) + ': ' + md(holder) + '.'] : [];
+    });
+    if (sites.length) {
+      const { text } = result.content[0];
+      const footer = text.lastIndexOf('\n\n' + attribution);
+      const end = footer < 0 ? text.length : footer;
+      result.content[0].text = text.slice(0, end) + '\n\n' + sites.join('\n') + text.slice(end);
+    }
     const alternatives = triage ? [] : (page.checks ?? []).flatMap(check => {
       const options = check.query.exactDomain && check[alternativeEndings];
       return options ? checkLines({ ...options, domains: options.domains.filter(row => row.domain !== check.query.exactDomain) },

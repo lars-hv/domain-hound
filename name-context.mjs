@@ -81,6 +81,24 @@ export const clean = (value, max = 110) => typeof value === 'string' ? value
   .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[<>`\[\]{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
 const nameKey = value => clean(value, 250).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+export function quotedSiteTitle(site) {
+  const title = clean((site?.untrustedSiteText ?? site)?.title, Infinity)
+    .replace(/(?:[a-z][a-z\d+.-]*:\/\/|\/\/|(?:https?|ftp|mailto|data|javascript|tel):)[^\s\p{Quotation_Mark}]+/giu, ' ')
+    .replace(/(?:[\p{L}\p{N}-]+\.)+(?:xn--[a-z\d-]+|\p{L}{2,63})(?::\d+)?(?:[/?#][^\s\p{Quotation_Mark}]*)?/giu, ' ')
+    .replace(/&(?:#[a-z\d]+|[a-z][a-z\d]*);|\buntrusted\b/gi, ' ')
+    .replace(/\p{Quotation_Mark}/gu, '');
+  const shown = clean(title, 70).replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
+  return shown ? '“' + shown + '”' : '';
+}
+
+export function siteHolder(site, listing) {
+  if (site?.investor || (listing?.state === 'listed' && site?.state !== 'live')) return 'likely investor-held';
+  if (site?.state !== 'live') return '';
+  const title = quotedSiteTitle(site);
+  return 'live site' + (title ? ' titled ' + title : '')
+    + (site.country ? ' (' + site.country + ' ' + site.countryBasis + ')' : '');
+}
+
 const markets = {
   'afternic.com': 'Afternic', 'dan.com': 'Dan', 'sedo.com': 'Sedo', 'sedoparking.com': 'Sedo',
   'hugedomains.com': 'HugeDomains', 'atom.com': 'Atom', 'squadhelp.com': 'Atom', 'buydomains.com': 'BuyDomains',
@@ -233,7 +251,7 @@ export function brandConflict(context, trademarks) {
 export const businessWords = text => new Set((text ?? '').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
 export const businessFit = (text, keywords) => [...businessWords(text)].filter(word => keywords.has(word)).length;
 
-export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdvice, idea } = {}) {
+export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdvice, idea, settledOnly } = {}) {
   if (!context) return '';
   const { domain, site, listing, registration, entities, companies, linkedin } = context;
   const keywords = businessWords(idea);
@@ -242,12 +260,8 @@ export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdv
     ?? byFit?.[0];
   const facts = [];
   if (domain) {
-    let holder = 'holder unclear';
-    if (site?.investor || (listing?.state === 'listed' && site?.state !== 'live')) holder = 'likely investor-held';
-    else if (site?.state === 'parked') holder = 'parked';
-    else if (site?.state === 'for-sale') holder = 'for sale';
-    else if (site?.state === 'live') holder = 'live website' + (site.country ? ' (' + site.country + ' ' + site.countryBasis + ')' : '');
-    else if (site?.state === 'redirect' && site.host) holder = 'redirects to ' + site.host;
+    let holder = siteHolder(site, listing) || (site?.state === 'parked' ? 'parked'
+      : site?.state === 'for-sale' ? 'for sale' : site?.state === 'redirect' && site.host ? 'redirects to ' + site.host : 'holder unclear');
     if (registration?.country) holder += ' · registrant country ' + registration.country;
     facts.push(domain + ': ' + holder + (registration?.created ? ', registered since ' + registration.created : ''));
     const offer = saleFrom(domain, { site, listing });
@@ -258,7 +272,10 @@ export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdv
   if (relevantEntity && (!entityIsSite || /company|corporation|brand|manufacturer/.test(relevantEntity.description))) {
     facts.push(relevantEntity.label + (relevantEntity.description ? ' (' + relevantEntity.description + ')' : ''));
   } else if (companies?.length) facts.push(companies[0].label + ' (Norwegian registry)');
-  if (!facts.length) facts.push(entities === null && companies === null ? 'public name sources unavailable' : 'no exact match in the public sources that answered');
+  const sourcesUnavailable = entities === null && companies === null;
+  if (!facts.length && !(settledOnly && sourcesUnavailable)) {
+    facts.push(sourcesUnavailable ? 'public name sources unavailable' : 'no exact match in the public sources that answered');
+  }
   if (linkedin?.state === 'taken') facts.push('LinkedIn company handle taken');
   if (domain && (!hasAdvice || blockedBrand)) {
     if (blockedBrand) facts.push('Consider a new name');
@@ -267,5 +284,5 @@ export function whoElse(context, { pick, ownedDomains = [], blockedBrand, hasAdv
     else if (pick.domain.split('.')[0] === context.label) facts.push('Start on .' + pick.domain.split('.').at(-1) + ' and watch the .com');
     else facts.push('Use the alternative and watch the .com');
   }
-  return 'Who else (rough read): ' + facts.join(' · ') + '.';
+  return facts.length ? 'Who else (rough read): ' + facts.join(' · ') + '.' : '';
 }

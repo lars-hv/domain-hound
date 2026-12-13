@@ -77,14 +77,6 @@ function appsLine(check) {
   return apps.length ? 'Apps: ' + [...apps, ...mark].join(' · ') : mark.length ? 'US trademark: no exact match' : '';
 }
 
-// The Who else line without facts about sources that did not answer.
-function whoElseLine(text) {
-  if (!text) return '';
-  const [, facts = ''] = text.match(/^Who else \(rough read\): (.*)\.$/) ?? [];
-  const kept = facts.split(' · ').filter(fact => fact && !/unavailable|did not answer|couldn’t|could not/i.test(fact));
-  return kept.length ? 'Who else (rough read): ' + kept.join(' · ') + '.' : '';
-}
-
 function supporting(candidates) {
   return candidates.filter(Boolean).slice(0, maxSupportingLines);
 }
@@ -200,7 +192,7 @@ export function shortDomainParts(check, { link, purchase = false, market, eligib
   }
   const { rows: tableRows, status: statusLine } = domainRows(check, { primary, pick, also, owned, label });
   const { us } = sources(check);
-  const others = ranked ? whoElseLine(whoElse(context, { hasAdvice: true, idea })) : '';
+  const others = ranked ? whoElse(context, { hasAdvice: true, idea, settledOnly: true }) : '';
   const priced = tableRows.length ? pricedTable(domainHeader, tableRows) : '';
   const takenExact = hit?.status === 'taken' && !owned.has(exact);
   const alternative = takenExact && primary && tableRows.some(row => row[1] === cell(primary.domain) && row[2] === 'available')

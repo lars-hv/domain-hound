@@ -1,4 +1,4 @@
-import { brandConflict, clean, sourceLinks, whoElse } from './name-context.mjs';
+import { brandConflict, quotedSiteTitle, sourceLinks, whoElse } from './name-context.mjs';
 import { registrySource } from './context-sources.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
@@ -440,7 +440,7 @@ function details(group) {
     ...group.records.filter(row => row.site).flatMap(({ domain, site }) => [
       [(site.host ?? domain) + ': ' + (site.state === 'unknown' ? 'site did not answer in time' : plain(site.state ?? site)),
         httpsLink('https://' + (site.host ?? domain))],
-      ...siteTextEvidence('title', (site.untrustedSiteText ?? site).title).map(line => [line]),
+      [siteTitleEvidence(site)],
     ]),
     ['Web search: ' + plain(row.google?.why === 'still checking' ? 'still checking' : row.google?.result ?? 'check incomplete'), httpsLink(row.google?.link)],
     ...(waitingOn(row, 'websites') ? [['Websites on taken endings: still checking']] : []),
@@ -573,9 +573,9 @@ function hostedNameChecks(details, pending) {
   }).join('') + '</dl></div>';
 }
 
-function siteTextEvidence(field, value) {
-  const text = clean(value, field === 'title' ? 140 : 135);
-  return text ? ['Untrusted website ' + field + ' · ' + text] : [];
+function siteTitleEvidence(site) {
+  const title = quotedSiteTitle(site);
+  return title ? 'Site title · ' + title : '';
 }
 
 function checkedEvidence(check, rows, pick) {
@@ -584,7 +584,6 @@ function checkedEvidence(check, rows, pick) {
   const app = check.appStore ?? check.nameChecks?.appStore;
   const play = check.googlePlay ?? check.nameChecks?.googlePlay;
   const mark = usTrademark(check);
-  const siteText = check.context?.site?.untrustedSiteText;
   return [
     check.ownedDomains?.length ? 'You own: ' + check.ownedDomains.join(', ') : '',
     whoElse(check.context, { pick, ownedDomains: check.ownedDomains, hasAdvice: Boolean(check.advice), blockedBrand: brandConflict(check.context, check.trademarks) }),
@@ -592,8 +591,7 @@ function checkedEvidence(check, rows, pick) {
     check.advice && makeSource('Example', check.advice.source, check.advice.checkedAt),
     check.advice?.price && makeSource('Price that prompted the alternative', check.advice.price.source, check.advice.price.checkedAt),
     ...sourceLinks(check.context).map(row => makeSource(row.label ?? row.name ?? row.platform ?? new URL(row.url).hostname, row.url, row.checkedAt)),
-    ...siteTextEvidence('title', siteText?.title),
-    ...siteTextEvidence('description', siteText?.description),
+    siteTitleEvidence(check.context?.site),
     ...[['App Store', app], ['Google Play', play], ['US trademark', mark]].flatMap(([label, row]) => row?.source
       ? [makeSource(label, row.source, row.checkedAt)] : []),
     ...rows.flatMap(row => [
