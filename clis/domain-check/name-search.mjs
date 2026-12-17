@@ -428,6 +428,7 @@ export async function searchCandidates(groups, options = {}) {
     await Promise.all(checks);
     complete = lookedUp.size === candidates.size;
   });
+  options.trackBackground?.(work);
   try {
     await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, timeLeft()); })]);
   } finally {

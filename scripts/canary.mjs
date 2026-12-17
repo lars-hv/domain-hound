@@ -162,8 +162,11 @@ export async function runCanary({ now = new Date(), label = randomLabel() } = {}
   const folder = await mkdtemp(join(tmpdir(), 'domain-hound-canary-'));
   const directory = pathToFileURL(folder + sep);
   const fetcher = countingFetch(globalThis.fetch);
+  const background = [];
+  const checks = [];
   const options = {
     directory, now, fetcher, env: { DOMAIN_HOUND_TEST: '1', DOMAIN_HOUND_OPEN: 'off' }, cachedOnly: true,
+    trackBackground: work => background.push(work),
     resolveNs: async domain => {
       await fetcher.take('DNS');
       return systemResolveNs(domain);
@@ -178,7 +181,6 @@ export async function runCanary({ now = new Date(), label = randomLabel() } = {}
     const cooldownFile = 'rdap-cooldown-rdap.identitydigital.services.json';
     const cooldown = await readCache(cacheDir, cooldownFile);
     if (cooldown?.until > now.getTime()) await writeCache(directory, cooldownFile, cooldown);
-    const checks = [];
     const refresh = await refreshPrices(options).catch(() => null);
     checks.push(...priceChecks(refresh, now));
     checks.push(...await checkCanaryDomains(label, options));
@@ -187,10 +189,16 @@ export async function runCanary({ now = new Date(), label = randomLabel() } = {}
       .catch(() => null);
     const autocomplete = await readCache(directory, 'google-autocomplete-' + famousName.toLowerCase() + '.json');
     checks.push(...nameChecks({ triage, suggestions: autocomplete?.value }));
-    return summarize(checks, { checkedAt: now.toISOString(), requests: fetcher.count, refused: fetcher.refused, hosts: fetcher.hosts });
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    // A lookup can finish its cache writes after the answer deadline and start a related traction lookup.
+    for (const work of background) await work.catch(() => {});
+    try {
+      await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch (error) {
+      console.error('Canary: cache cleanup failed for ' + JSON.stringify(folder) + ' (' + (error.code ?? 'unknown error') + ')');
+    }
   }
+  return summarize(checks, { checkedAt: now.toISOString(), requests: fetcher.count, refused: fetcher.refused, hosts: fetcher.hosts });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

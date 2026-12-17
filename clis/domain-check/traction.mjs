@@ -310,6 +310,7 @@ export function createTraction(options = {}) {
       if (!domains.has(domain)) {
         const job = lookUp(domain, { age, crawl }).catch(() => ({}));
         domains.set(domain, job);
+        options.trackBackground?.(job);
         job.then(value => { done.set(domain, value); });
       }
       return domains.get(domain);
