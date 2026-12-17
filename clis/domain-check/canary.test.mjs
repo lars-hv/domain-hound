@@ -1,17 +1,95 @@
 import '../../test-support/isolated-cache.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { Resolver } from 'node:dns/promises';
+import fs, { mkdtemp, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { checkCanaryDomains, countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, summarize }
+import { checkCanaryDomains, countingFetch, nameChecks, priceChecks, randomLabel, registryChecks, registryEndings, requestLimit, runCanary, summarize }
   from '../../scripts/canary.mjs';
 import { datedListPrices, loadPriceCatalog, refreshHostedPrices } from './price-catalog.mjs';
 
 const now = new Date('2026-11-24T06:17:00Z');
 const checkedAt = now.toISOString();
 const label = 'qwertyuiopasdfghjk';
+
+test('the canary drains a registry write before removing its cache and keeps the summary on cleanup failure', { timeout: 25_000 }, async t => {
+  const originalRm = rm;
+  const originalRead = readFile;
+  const originalWrite = writeFile;
+  const cacheFile = 'rdap-' + label + '.com.json';
+  let folder;
+  let writing = false;
+  let removing = false;
+  let fetchedAutocomplete = false;
+  let releaseWrite;
+  let markWritten;
+  const writeGate = new Promise(resolve => { releaseWrite = resolve; });
+  const written = new Promise(resolve => { markWritten = resolve; });
+  t.after(async () => {
+    releaseWrite();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    if (folder) await originalRm(folder, { recursive: true, force: true });
+  });
+  const stderr = t.mock.method(console, 'error', () => {});
+  t.mock.method(Resolver.prototype, 'resolveNs', async domain => domain === 'google.com' ? ['ns.example'] : []);
+  t.mock.method(globalThis, 'fetch', async url => {
+    const { pathname } = new URL(url);
+    if (pathname === '/rdap/dns.json') {
+      return Response.json({ services: [[registryEndings, ['https://registry.example/']]] });
+    }
+    if (pathname === '/complete/search') {
+      fetchedAutocomplete = true;
+      return Response.json(['spotify', ['spotify music']]);
+    }
+    return new Response(null, { status: 404 });
+  });
+  t.mock.method(fs, 'writeFile', async (file, ...args) => {
+    if (!String(file).includes(cacheFile + '.')) return originalWrite(file, ...args);
+    writing = true;
+    await writeGate;
+    await originalWrite(file, ...args);
+    writing = false;
+    markWritten();
+  });
+  t.mock.method(fs, 'readFile', async (file, ...args) => {
+    const data = await originalRead(file, ...args);
+    // This is the summary's last read. Give cleanup the first turn if it does not wait for the writer.
+    if (fetchedAutocomplete && String(file).endsWith('/google-autocomplete-spotify.json')) {
+      setImmediate(() => { if (!removing) releaseWrite(); });
+    }
+    return data;
+  });
+  t.mock.method(fs, 'rm', async (path, options) => {
+    folder = path;
+    removing = true;
+    if (writing) {
+      // Reproduce rm's race between deleting the entries it saw and removing the directory.
+      const entries = await readdir(path);
+      await Promise.all(entries.map(entry => originalRm(join(path, entry), { recursive: true })));
+      releaseWrite();
+      await written;
+      await rmdir(path);
+    }
+    assert.ok((await readdir(path)).includes(cacheFile));
+    assert.ok(options.maxRetries > 0 && options.retryDelay > 0);
+    // Model a filesystem failure that persists through the requested retries.
+    throw Object.assign(new Error('still busy'), { code: 'ENOTEMPTY' });
+  });
+  syncBuiltinESMExports();
+
+  const summary = await runCanary({ now, label });
+  assert.equal(summary.ok, false);
+  assert.ok(summary.failures.includes('Dynadot price list'));
+  assert.deepEqual(summary.checks.find(row => row.source === 'Google autocomplete'),
+    { source: 'Google autocomplete', ok: true, detail: '1 suggestions' });
+  const warnings = stderr.mock.calls.map(call => String(call.arguments[0])).filter(message => message.startsWith('Canary:'));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^Canary: cache cleanup failed[^\r\n]*\(ENOTEMPTY\)$/);
+});
 
 test('the daily domain check consumes a hosted snapshot and preserves the observation dates offline', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'hound-fake-canary-'));

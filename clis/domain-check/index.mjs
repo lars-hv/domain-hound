@@ -606,26 +606,25 @@ async function retryGoogle(fast, remaining, options) {
   const verify = options.verifyFreeSite ?? options.comSite ?? checkDomainSite;
   const checkNegative = options.fetcher === undefined || options.verifyFreeSite;
   let timer;
-  await Promise.race([
-    lookupRegistrations([...pending.values()].map(({ domain, tld, exact }) => ({ domain, tld, exact })), {
-      directory: options.directory, fetcher: options.fetcher, pause: options.pause, now: options.now,
-      // DNS already showed no name servers for these rows.
-      resolveNs: async () => [], timeLeft, rdapAttempts: 1,
-      onResult: ({ domain }, registry) => {
-        if (!timeLeft()) return;
-        if (registry.status !== 'free' || !checkNegative) {
-          answers.set(domain, registry);
-          return;
-        }
-        const wait = Math.min(1_200, timeLeft());
-        siteChecks.push(Promise.resolve().then(() => verify(domain, wait, true)).then(site => {
-          sites.set(domain, site);
-          answers.set(domain, applyLiveSite(registry, site));
-        }, () => { answers.set(domain, registry); }));
-      },
-    }).then(() => Promise.all(siteChecks)).catch(() => {}),
-    new Promise(resolve => { timer = setTimeout(resolve, budget + 100); }),
-  ]);
+  const work = lookupRegistrations([...pending.values()].map(({ domain, tld, exact }) => ({ domain, tld, exact })), {
+    directory: options.directory, fetcher: options.fetcher, pause: options.pause, now: options.now,
+    // DNS already showed no name servers for these rows.
+    resolveNs: async () => [], timeLeft, rdapAttempts: 1,
+    onResult: ({ domain }, registry) => {
+      if (!timeLeft()) return;
+      if (registry.status !== 'free' || !checkNegative) {
+        answers.set(domain, registry);
+        return;
+      }
+      const wait = Math.min(1_200, timeLeft());
+      siteChecks.push(Promise.resolve().then(() => verify(domain, wait, true)).then(site => {
+        sites.set(domain, site);
+        answers.set(domain, applyLiveSite(registry, site));
+      }, () => { answers.set(domain, registry); }));
+    },
+  }).then(() => Promise.all(siteChecks)).catch(() => {});
+  options.trackBackground?.(work);
+  await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, budget + 100); })]);
   clearTimeout(timer);
   let limited = false;
   for (const group of fast.groups) {
